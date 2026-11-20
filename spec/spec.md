@@ -20,663 +20,534 @@ DWN Sync Protocol
 
 ## Abstract
 
-The DWN Sync Protocol defines durable message-feed replication between
-[Decentralized Web Nodes (DWNs)](https://dwn-spec.pages.dev) as an independent
-companion profile layered on top of the core DWN interfaces and the
-[DWN Transport Protocol](https://dwn-transport-spec.pages.dev).
+A DID can be served by several
+[Decentralized Web Nodes](https://dwn-spec.pages.dev): a node on each of the
+owner's devices, and one or more hosted nodes. The DWN Sync Protocol keeps
+those nodes in agreement. It also lets a participant keep a local copy of a
+shared context that lives on someone else's node.
 
-Separating synchronization into a companion specification lets a conforming DWN
-implement or upgrade sync strategies independently of its core message, module,
-permission, and encryption semantics. This specification defines both:
+Sync is driven by a **sync client**, typically the agent that runs next to a
+local node. The client reads each node's message feed, works out what the
+other node lacks, and delivers it. Nodes do not talk to each other and keep no
+record of who is syncing with them.
 
-1. **Node-Side Sync Extension Primitives** — optional capabilities exposed by a
-   DWN node to support efficient causal replication (replication feed sequence
-   semantics and `completeData` repositioning, XOR-fold replication fingerprints,
-   structured replicated message admission via `applyReplicatedMessage`, and
-   role-authorized replication-support closures via `RecordsRead`).
-2. **Agent-Side Sync Protocol** — canonical sync scopes, deterministic link
-   identities, followed foreign contexts with composed module extensions,
-   bidirectional pull/push reconciliation, cursorless live sync, fault tolerance
-   (quota blocks, deferred pulls, dead letters, repair), and the request-bounded
-   `sync-next` progress-store profile.
+This specification has two parts:
+
+1. **What a node provides** so that it can be synced: replication fingerprints, an operation that admits a replicated message and reports precisely why it could not, and an operation that gives a role holder everything needed to accept a record from a shared context.
+2. **What a sync client does**: what it syncs, how it tracks progress, how it pulls and pushes, how it stays live, and how it handles failure.
 
 ## Status of This Document
 
 DWN Sync Protocol is a _DRAFT_ specification under development by
-[Enbox](https://enbox.org). It is a companion specification to the
-[DWN Specification](https://dwn-spec.pages.dev), the
-[DWN Transport Protocol Specification](https://dwn-transport-spec.pages.dev),
-and the [Enbox Connect Protocol Specification](https://web5-connect-spec.pages.dev),
-reflecting the current implementation in
-[enboxorg/enbox](https://github.com/enboxorg/enbox) (`@enbox/dwn-sdk-js`,
-`@enbox/dwn-server`, `@enbox/dwn-clients`, and `@enbox/agent`).
+[Enbox](https://enbox.org). It is a companion to the
+[DWN Specification](https://dwn-spec.pages.dev), which defines the messages
+and interfaces used here, and to the
+[DWN Transport Protocol](https://dwn-transport-spec.pages.dev), which defines
+how they are carried. It describes the behavior implemented in
+[enboxorg/enbox](https://github.com/enboxorg/enbox): the node side by
+`@enbox/dwn-sdk-js`, and the client side by `@enbox/agent`.
 
 The key words "****MUST****", "****MUST NOT****", "****REQUIRED****",
-"****SHALL****", "****SHALL NOT****", "****SHOULD****", "****SHOULD NOT****",
-"****RECOMMENDED****", "****MAY****", and "****OPTIONAL****" in this document
-are to be interpreted as described in [[spec:RFC2119]].
+"****SHOULD****", "****SHOULD NOT****", "****RECOMMENDED****", "****MAY****",
+and "****OPTIONAL****" in this document are to be interpreted as described in
+[[spec:RFC2119]].
+
+Requirements on nodes are what interoperability depends on. For the sync
+client, this document separates the rules that correctness depends on from the
+reference implementation's tuning values, which are marked as defaults.
 
 ## Terminology
 
-[[def:Replication Feed]]
-~ The store-owned, monotonically ordered per-tenant commit sequence backing
-`MessagesQuery` and `MessagesSubscribe` on a DWN node. Assigns a monotonic
-decimal `seq` position to each unique committed `messageCid`.
+Terms defined in the [DWN Specification](https://dwn-spec.pages.dev) (tenant,
+record, module, message feed, progress token, latest state, role, permission
+grant) are used with the same meaning.
 
-[[def:Progress Token]]
-~ A structured, source-local replay cursor `{ streamId, epoch, position, messageCid? }`
-defined in the [DWN Specification](https://dwn-spec.pages.dev). Position
-comparisons ****MUST**** be numeric (BigInt-safe) and valid only within the same
-[[ref:Token Domain]].
+[[def:Sync Client]]
+~ The software that moves messages between two nodes. It holds whatever
+credentials the sync requires and keeps all sync state.
+
+[[def:Local Node, Remote Node]]
+~ The two nodes a [[ref:Sync Client]] keeps in agreement. The local node is
+the one the client runs beside; the remote node is reached over the transport.
 
 [[def:Token Domain]]
-~ The exact `(streamId, epoch)` pair scoping a [[ref:Progress Token]]. A token
-from a different token domain is neither newer nor older and requires resetting
-or re-establishing the baseline.
+~ The pair `(streamId, epoch)` of a progress token. Positions can only be
+compared within one token domain.
 
-[[def:Progress Gap]]
-~ A `410` error (`code: "ProgressGap"`) returned when a requested
-[[ref:Progress Token]] cannot be resumed (`stream_mismatch`, `epoch_mismatch`,
-`token_too_new`, `message_mismatch`, or `token_too_old`).
+[[def:Replication Fingerprint, Fingerprint, Fingerprints]]
+~ A 32-byte digest of the set of messages a node holds in some part of a
+tenant's feed. Two nodes holding the same set have the same fingerprint.
 
-[[def:Replication Fingerprint]]
-~ A 32-byte XOR fold over `SHA-256(UTF-8(messageCid))` encoded as a 64-character
-lowercase hexadecimal string, maintained across immutable canonical domains to
-detect convergence or divergence between replicas without transferring full
-inventories.
+[[def:Dependency, Dependencies]]
+~ A message that must be stored on a node before another message can be
+accepted there: its module's configuration, its parent record, the role record
+or grant that authorizes it, and so on.
 
-[[def:Dependency Closure]]
-~ A root DWN message together with the transitive set of prerequisite messages
-(`ModulesConfigure`, `initialWrite`, parent/ancestor records, active role
-records, permission grants, encryption control records, or prior record data)
-required for a destination node to validate and admit the root.
+[[def:Closure]]
+~ A message together with all the [[ref:Dependencies]] the destination lacks,
+ordered so that each is delivered before the messages that need it.
 
 [[def:Sync Scope]]
-~ The canonical data selection synchronized by a replication link: `full`
-(entire tenant feed), `moduleSet` (sorted union of non-core module roots), or
-`context` (role-authorized foreign context).
+~ The part of a tenant's data that a [[ref:Replication Link]] covers.
 
-[[def:Projection ID]]
-~ A deterministic unpadded base64url SHA-256 digest of `{ scope, tenantDid, version }`
-identifying one tenant-and-scope projection independently of endpoint URL and
-authorization grants.
+[[def:Replication Link]]
+~ One sync relationship: a tenant, a remote endpoint, a [[ref:Sync Scope]],
+and the authority under which the client reads it.
 
-[[def:Authorization Epoch]]
-~ A deterministic unpadded base64url SHA-256 digest capturing the authority
-backing a replication link (`owner`, `delegate`, or `role`).
+[[def:Checkpoint]]
+~ A progress token recording how far a [[ref:Replication Link]] has been
+processed in one direction. Each link has a pull checkpoint, in the remote
+node's token domain, and a push checkpoint, in the local node's.
 
-[[def:Direction Checkpoint]]
-~ A durable [[ref:Progress Token]] persisted per replication link independently
-for pull (remote → local) and push (local → remote). Servers never store durable
-per-peer sync checkpoints.
+## Overview
 
-[[def:Followed Sync Source]]
-~ A durable local catalog entry (`FollowedSyncSource`) for a shared foreign
-context, keyed by `id` (the accepted role record ID) and combining its local
-`acceptanceId`, `sourceDid`, pinned `remoteEndpoint`, `actorDid`, `rootModule`,
-`contextId`, `roles`, and verified root/composed `modules` scopes.
+| Specification | Defines |
+|---------------|---------|
+| [DWN Specification](https://dwn-spec.pages.dev) | Messages, modules, permissions, encryption, the message feed, `MessagesQuery`, `MessagesSubscribe`, `MessagesRead` |
+| [DWN Transport Protocol](https://dwn-transport-spec.pages.dev) | The JSON-RPC methods `dwn.processMessage` and `dwn.applyReplicatedMessage`, over HTTP and WebSocket |
+| **DWN Sync Protocol** (this document) | Fingerprints, replicated admission, replication support, and the sync client's behavior |
+| [Enbox Connect Protocol](https://web5-connect-spec.pages.dev) | How an application obtains the grants that let it sync as a delegate |
 
-[[def:Materialization Confirmation]]
-~ Positive local observation (requested via `includeMaterializationConfirmation: true`)
-that an exact duplicate `RecordsWrite` (`Duplicate.materialized: true`) or a
-newer current write (`Superseded.currentWriteMaterialized: true`) has stored
-record data. Absence of confirmation is inconclusive.
+Sync rests on three properties of a node:
 
-## Architecture and Layering
+- Every stored message has a position in the tenant's message feed, so a client can ask for "everything after position N".
+- Messages are self-authenticating. A node accepts a message on its own merits, whoever delivers it, and re-validates every message it is given. A sync client is never trusted.
+- The outcome of processing a message does not depend on the order in which messages arrive, apart from needing a message's [[ref:Dependencies]] first. Two nodes that have accepted the same set of messages hold the same state.
 
-This specification sits between core DWN message semantics and application
-runtimes:
+So the client's task is set reconciliation: make each node hold the union of
+both feeds, delivering each message after its dependencies.
 
-| Companion Specification | Responsibility |
-|---|---|
-| [DWN Specification](https://dwn-spec.pages.dev) | Core message schemas, modules, composition, permissions, encryption, `Records*`, `Modules*`, `Messages*`, and wire subscription primitives (`ProgressToken`, `SubscriptionMessage`) |
-| [DWN Transport Protocol](https://dwn-transport-spec.pages.dev) | HTTP binary framing (`application/vnd.enbox.dwn-rpc`), WebSocket subscriptions & flow control, REST read routes, tenant registration, server forwarding, and Local Node Profile |
-| **DWN Sync Protocol** (this document) | Node-side replication extensions (`completeData` feed semantics, XOR fingerprints, `applyReplicatedMessage`, `RecordsRead` replication support) and agent-side reconciliation, live sync, followed contexts, and fault tolerance |
-| [Enbox Connect Protocol](https://web5-connect-spec.pages.dev) | Wallet-to-application delegation handshake, grant issuance, and owner authentication proofs |
+## What a Node Provides
 
-This protocol uses durable ordered message feeds (`MessagesQuery`,
-`MessagesSubscribe`, `MessagesRead`), role-authorized context support
-(`RecordsRead` with `includeReplicationSupport: true`), and structured
-replicated admission (`applyReplicatedMessage`). Legacy `MessagesSync` and
-Sparse Merkle Trees are not used.
+### Feed Requirements
 
-## Node-Side Sync Extension Primitives
+A node ****MUST**** implement the message feed, `MessagesQuery`,
+`MessagesSubscribe`, and `MessagesRead` as defined in the
+[DWN Specification](https://dwn-spec.pages.dev). Sync depends in particular on
+these properties:
 
-Conforming DWN nodes participating in this sync protocol implement four
-node-side extensions on top of core DWN processing.
-
-### Ordered Replication Feed and Data Completion
-
-A sync-capable DWN integrates a durable [[ref:Replication Feed]] directly into
-its message store (`MessageStore extends ReplicationFeedReader`):
-
-- **Monotonic sequence assignment**: Every newly stored unique `messageCid` for
-  a tenant receives a monotonic decimal `seq` position (`"1"`, `"2"`, ...).
-- **Idempotent duplicate inserts**: Re-inserting an already-stored `messageCid`
-  returns `{ status: "duplicate" }` without allocating a new `seq`.
-- **Atomic state transitions (`commitLatestState`)**: Inserting a newer message,
-  demoting retained writes in place (preserving their original `seq`), deleting
-  superseded intermediate rows, and folding all [[ref:Replication Fingerprint]]
-  deltas occur in a single atomic commit.
-- **Data completion repositioning (`completeData`)**: When a sole ancestry-only
-  (dataless initial) `RecordsWrite` receives its data, the `RecordsWrite`
-  handler validates the payload against the signed `dataCid`/`dataSize`,
-  persists external data when larger than inline size (`> 30,000` bytes),
-  constructs the promoted latest-state indexes, and invokes
-  `MessageStore.completeData`. `completeData` atomically persists any inline
-  `encodedData`, replaces indexes to promote `isLatestBaseState: true`,
-  **moves the live feed row to a new sequence position (`head + 1`)**, updates
-  the CID-to-sequence index and tenant head, and emits a wake notification. This
-  ensures resumed feed readers observe the newly materialized payload while
-  fresh replays see the completed record once.
-- **Sparse positions**: Displaced or purged rows leave gaps in numeric `seq`
-  values. Consumers ****MUST**** treat [[ref:Progress Token]] values as
-  high-water cursors and ****MUST NOT**** infer missing messages from numeric
-  gaps alone.
-- **Token domain identity**:
-  - `streamId` — first 8 bytes of `SHA-256(UTF-8(tenantDid))` encoded as a
-    16-character lowercase hexadecimal string.
-  - `epoch` — persisted generation identifier (UUID v4) that rotates on any
-    destructive reset or non-compatible backend migration.
-- **Store operations**:
-  - `logRead(tenant, { cursor?, filters?, limit? })` — returns ordered `events`
-    strictly after `cursor.position`, the resulting `cursor`, and `drained: boolean`.
-  - `logBounds(tenant)` — returns `{ oldest: position "0", latest: head }` or
-    `undefined` when `head === 0`.
-  - `fingerprint(tenant, scopes)` — returns the XOR-folded digest across the
-    requested immutable scopes.
-  - `epoch()` — returns the current stream epoch.
-- **Gap detection (`410 ProgressGap`)**: Feed readers reject unreplayable
-  cursors with `reason` in `"stream_mismatch"`, `"epoch_mismatch"`,
-  `"token_too_new"`, `"message_mismatch"`, or `"token_too_old"`.
-- **Live wake delivery**: Implementations supporting live subscriptions
-  (`RecordsSubscribe` / `MessagesSubscribe`) pair the durable feed with wake
-  notifications (e.g., `DurableEventLog` with in-process `EventEmitter` or
-  cross-tab `BroadcastChannel` wakes plus an idle redrain timer, default
-  `30,000` ms, to bound dropped-wake latency).
+- Storing a message, demoting or removing the messages it supersedes, and updating the affected [[ref:Fingerprints]] happen as one atomic change. A reader never sees a feed and a fingerprint that disagree.
+- Storing a message that is already stored changes nothing and assigns no new position.
+- A `MessagesQuery` page is taken against the head of the feed as it stood when the query began. Entries committed later appear in a later page, never in the middle of this one.
+- Positions are sparse. A client ****MUST NOT**** conclude from a gap in positions that a message is missing.
 
 ### Replication Fingerprints
 
-A [[ref:Replication Fingerprint]] is a 32-byte XOR fold over
-`SHA-256(UTF-8(messageCid))` contributions for every retained feed entry in the
-selected scope set, encoded as a 64-character lowercase hexadecimal string (an
-empty scope yields 64 zero characters).
+A [[ref:Fingerprint]] lets a client check, with one small request to each
+node, whether two nodes already agree.
 
-Because XOR folds are maintained incrementally on insert and delete, the
-fingerprint domains associated with a stored row ****MUST**** remain immutable
-across updates (attempting to mutate a row's fingerprint scopes fails with
-`MessageStoreFingerprintScopeMutation`; this is why `PermissionsModule` and
-`EncryptionModule` records are `$immutable: true`).
+Each stored feed message contributes `SHA-256(UTF-8(messageCid))`. The
+fingerprint of a set of messages is the bytewise XOR of their contributions,
+written as 64 lowercase hexadecimal characters. The fingerprint of an empty set
+is 64 zeros. Because XOR is its own inverse, a node maintains fingerprints
+incrementally: it XORs a message's contribution in when the message is stored
+and again when it is removed.
 
-#### Maintained Fingerprint Domains
+A node maintains one fingerprint per **domain**. Every stored feed message
+belongs to the global domain and possibly to others:
 
-| Domain String | Included Feed Messages |
-|---|---|
-| `""` (global) | Every retained feed message for the tenant |
-| `"module:<moduleUri>"` | Messages indexed with `module === <moduleUri>` |
-| `"perm:<moduleUri>"` | `PermissionsModule` records tagged with `tags.module === <moduleUri>` |
-| `"enc:<moduleUri>"` | `EncryptionModule` records tagged with `tags.module === <moduleUri>` |
+| Domain | Contains |
+|--------|----------|
+| `""` (global) | Every stored feed message of the tenant |
+| `module:<uri>` | Every message of module `<uri>`: its records, their deletes, and its configurations |
+| `perm:<uri>` | Permissions module records whose `module` tag is `<uri>` |
+| `enc:<uri>` | Encryption module records whose `module` tag is `<uri>` |
 
-#### Canonical Scope Selection (`computeFingerprintScopes`)
+A grant about module `M` is thus in three domains: global,
+`module:https://identity.foundation/dwn/permissions`, and `perm:M`. The domains
+of a message never change while it is stored, which is one reason the records
+of the built-in modules are immutable.
 
-`Messages.computeFingerprintScopes(filters)` produces fingerprint scopes **only**
-for canonical sync scopes:
+#### Which Requests Return a Fingerprint
 
-- Empty `filters: []` → `[""]` (global domain).
-- Non-empty `filters` where **every** filter is strictly `{ "module": "<uri>" }`
-  and **none** of the URIs is a built-in core module
-  (`https://identity.foundation/dwn/permissions` or
-  `https://identity.foundation/dwn/modules/encryption`) → returns
-  `["module:<uri>", "perm:<uri>", "enc:<uri>"]` for each unique module URI.
-- **Fail-closed**: If any filter targets a built-in core module or specifies any
-  narrower field (`interface`, `method`, `modulePath`, `modulePathPrefix`,
-  `contextIdPrefix`, `messageTimestamp`), `computeFingerprintScopes` returns
-  `undefined` and `fingerprint` is omitted from the reply.
+`MessagesQuery` and `MessagesSubscribe` replies carry a `fingerprint` only when
+the request's `filters` select whole domains:
 
-#### Subscribe-Reply Head-Before-Fingerprint Invariant
+- `filters` is empty: the fingerprint of the global domain.
+- Every filter has exactly one property, `module`, and none names a built-in module: the XOR of the `module:`, `perm:`, and `enc:` fingerprints of each distinct module named. This is the set of messages such a request returns to a requester with full access.
+- Any other `filters`: no fingerprint. A node ****MUST NOT**** return a fingerprint that does not describe exactly what the filters select.
 
-On owner and delegate `MessagesSubscribe` requests, after registering the live
-listener, the node captures:
-1. `head` — current log head (or empty-log anchor `{ streamId, epoch, position: "0" }` omitting `messageCid` when `head === 0`), and
-2. `fingerprint` — computed **strictly after** capturing `head`.
+Role-authorized requests never carry a fingerprint.
 
-Capturing `head` before `fingerprint` guarantees that if a concurrent write
-commits between the two reads, the fingerprint advances ahead of `head` and a
-consumer observes a mismatch (triggering durable reconciliation) rather than a
-silent false match. Role-authorized `MessagesSubscribe` replies omit both `head`
-and `fingerprint`.
+A fingerprint describes what the *node* holds for those filters, not what the
+requester is allowed to see.
 
-### Replicated Message Admission (`applyReplicatedMessage`)
+#### Order of Observation
 
-Sync engines admit messages into local and remote DWNs via
-`Dwn.applyReplicatedMessage(tenant, message, options?)` — exposed over HTTP and
-WebSocket as JSON-RPC method `dwn.applyReplicatedMessage` (see the
+When a reply carries both a feed position and a fingerprint, the node
+****MUST**** read the position first: `cursor` before `fingerprint` in a
+`MessagesQuery` reply, and `head` before `fingerprint` in a `MessagesSubscribe`
+reply. If a message is committed between the two reads, the fingerprint then
+describes more than the position does, which a client sees as a mismatch and
+resolves by reconciling. The opposite order could report agreement while
+hiding a message.
+
+For `MessagesSubscribe`, both are read after the subscription is active, so
+that every message after `head` reaches the subscriber.
+
+### Replicated Message Admission
+
+A sync client does not deliver messages with the ordinary processing
+operation, because a status code cannot tell a client *what to do next*. It
+uses **replicated admission**, which processes a message by exactly the same
+rules but reports a structured outcome. The transport exposes it as the
+JSON-RPC method `dwn.applyReplicatedMessage` (see the
 [DWN Transport Protocol](https://dwn-transport-spec.pages.dev)).
 
-#### Options
+Inputs:
 
-- **SDK (`Dwn.applyReplicatedMessage`)**:
-  - `dataStream` — Optional raw binary data stream. Omitting `dataStream` on an
-    initial `RecordsWrite` admits it as ancestry-only (`204` →
-    `Applied { ancestryOnly: true }`).
-  - `includeMaterializationConfirmation?: boolean` — When `true`, requests
-    positive confirmation that local record data exists on `Duplicate` or
-    `Superseded` outcomes.
-- **JSON-RPC wire (`dwn.applyReplicatedMessage`)**:
-  - Binary payload via HTTP binary framing, or unpadded base64url
-    `params.encodedData` over WebSocket (rather than inline `message.encodedData`).
-  - `params.ancestryOnly?: true` — Wire-only flag for data-less initial
-    `RecordsWrite` admission (`RecordsWrite.isInitialWrite(message)` with
-    `dataCid` and `dataSize >= 0` and no inbound payload). Validated at the
-    server RPC boundary (and permits data-less `RecordsWrite` over WebSocket)
-    before calling `dwn.applyReplicatedMessage` without `dataStream`.
-  - `params.includeMaterializationConfirmation?: boolean` — Over network
-    transport, `true` ****MUST**** be sent over HTTP authenticated via the Local
-    Node Profile (see the
-    [DWN Transport Protocol](https://dwn-transport-spec.pages.dev)).
+- the tenant and the message;
+- the record data, for a `RecordsWrite` that has any. Omitting the data of an initial write asks the node to accept it as an ancestor only (see below);
+- `includeMaterializationConfirmation` — ****OPTIONAL****. Asks the node to say whether it holds the record's data. Because the answer reveals local state, a node ****MUST**** honor it only for a caller it trusts as local (see the transport specification).
 
-#### `ReplicationApplyResult`
+#### Outcomes
 
-| `kind` | Additional Fields | Semantics |
-|---|---|---|
-| `Applied` | `ancestryOnly?: true`, `position?: ProgressToken` | Message was admitted (`202`, or `204` sets `ancestryOnly: true`). Completing an ancestry-only write returns `Applied` without `ancestryOnly` and with the new `position`. |
-| `Duplicate` | `materialized?: true` | Exact `messageCid` is already stored (idempotent success). `materialized: true` is set when `includeMaterializationConfirmation: true` **or** a data-bearing duplicate replay confirms the exact record's data is present locally. |
-| `Superseded` | `currentWriteMaterialized?: true` | Valid message beaten by newer state, an existing `RecordsDelete` (for which a valid beaten `RecordsWrite` is still stored non-latest to preserve tombstone visibility metadata), or a locally pruned ancestor (`isRecordPruned`). `currentWriteMaterialized: true` is set when `includeMaterializationConfirmation: true` confirms a newer current write has local data. |
-| `Incomplete` | `missing: DependencyRef[]` | Destination lacks prerequisite dependencies required to validate or admit the message. |
-| `Invalid` | `reason: string` | Terminally invalid for the destination (not retryable). |
-| `Deferred` | `reason`: `"record-data-unavailable" \| "resolver-unavailable" \| "storage" \| "tenant-inactive"` | Temporary failure; retryable without immediate dead-lettering. |
+| `kind` | Other properties | Meaning | The client should |
+|--------|------------------|---------|-------------------|
+| `Applied` | `position?`, `ancestryOnly?` | The message was stored | Count it as delivered |
+| `Duplicate` | `materialized?` | The identical message was already stored | Count it as delivered |
+| `Superseded` | `currentWriteMaterialized?` | The message is valid but the node already holds state that replaces it | Count it as delivered |
+| `Incomplete` | `missing` | The node lacks one or more [[ref:Dependencies]] | Deliver them, then retry |
+| `Deferred` | `reason` | The node cannot decide right now | Retry later |
+| `Invalid` | `reason` | The node will never accept this message | Not retry |
 
-#### Structured `DependencyRef` Types
+- `position` is the progress token at which the message entered the feed.
+- `ancestryOnly: true` reports that an initial write was stored without its data. Such a record is not readable until its data arrives; it exists so that its descendants can be validated.
+- `materialized: true` and `currentWriteMaterialized: true` report that the node holds the data of this write, or of the newer write that replaced it. Their absence means only that the node did not confirm it.
+- `Deferred.reason` is one of `tenant-inactive`, `resolver-unavailable`, `record-data-unavailable`, or `storage`.
 
-Each `DependencyRef` carries optional `messageCid?: string` and
-`terminal?: boolean`:
+#### How a Node Decides
 
-1. `Module` — `{ type: "Module", module: string }`: Missing governing or composed `ModulesConfigure`.
-2. `InitialWrite` — `{ type: "InitialWrite", recordId: string, module?: string }`: Missing initial write for an update or delete.
-3. `Parent` — `{ type: "Parent", recordId: string, module: string }`: Missing direct physical parent record.
-4. `Ancestor` — `{ type: "Ancestor", recordId: string, module?: string }`: Missing ancestor record (`contextId` segments are layer-batched root-first into a single `Incomplete` reply; `module` is omitted if unmapped in the resolved module graph).
-5. `Role` — `{ type: "Role", module: string, modulePath: string, recipient: string, contextPrefix?: string }`: Missing active module role record.
-6. `Grant` — `{ type: "Grant", permissionGrantId: string }`: Missing invoked permission grant (including a missing grant referenced by a `grantKey` or `wrappedGrantKey` write).
-7. `EncryptionControl` — `{ type: "EncryptionControl", module: string, modulePath: "$encryption/audience" | "$encryption/delivery", tags?, recipient? }`: Missing source-module encryption control record.
-8. `RecordData` — `{ type: "RecordData", recordId: string, dataCid: string, module?: string }`: Missing prior record data required to admit a data-less update.
+1. If the tenant is not active on the node: `Deferred` (`tenant-inactive`).
+2. If the message is structurally invalid: `Invalid`.
+3. If the identical message is already stored: `Duplicate`. If it arrived with data, or confirmation was requested, the node first checks the record's current state:
+   - the stored message is the record's current write and its data is present: `Duplicate` with `materialized: true`;
+   - a different write is current, its data is present, and confirmation was requested: `Superseded` with `currentWriteMaterialized: true`;
+   - the stored message is current but its data is absent, and the message is not an initial write awaiting data: `Deferred` (`record-data-unavailable`);
+   - the stored message is an initial write awaiting data and data was supplied: the node completes it and reports `Applied` with its new `position`.
+4. Otherwise the node processes the message as usual and maps the reply:
 
-### Role-Authorized Context Bootstrap (`RecordsRead` Replication Support)
+   | Reply | Outcome |
+   |-------|---------|
+   | `202` | `Applied` |
+   | `204` | `Applied` with `ancestryOnly: true` |
+   | `409` | `Superseded` |
+   | `400` `RecordsWriteNotAllowedAfterDelete` | `Superseded` (see below) |
+   | Parent missing, where the parent or one of its ancestors was pruned on this node | `Superseded` |
+   | A signer's DID could not be resolved | `Deferred` (`resolver-unavailable`) |
+   | A reply caused by a missing dependency (next table) | `Incomplete` |
+   | `5xx` | `Deferred` (`storage`) |
+   | Any other failure | `Invalid`, with the reply's `detail` as `reason` |
 
-When a foreign participant syncs a shared context under a `moduleRole`, it may
-lack the governing module graph, physical ancestor chain, author role records,
-or encryption control records needed to admit a target record locally.
+A write that arrives after its record was deleted is not simply dropped. If it
+is valid, the node keeps it as a retained, non-current write, because the
+newest write before a delete determines how the tombstone appears to filters
+(see *What a Node Keeps* in the DWN Specification). Every node that sees both
+messages then holds the same tombstone, whichever arrived first.
 
-Setting `descriptor.includeReplicationSupport: true` on `RecordsRead` instructs
-the source node to return a bounded [[ref:Dependency Closure]] bundle alongside
-the matched record (live or deleted):
+#### Dependencies
 
-- **Strict prerequisite**: ****MUST**** be an authenticated context-scoped
-  `moduleRole` invocation resolving to a concrete active role assignment
-  (`roleRecordId` and non-empty `contextIdPrefix`), even if the requester is the
-  tenant or the record is published. Otherwise the node ****MUST**** reject with
-  status `400` (`RecordsReadReplicationSupportUnsupported`).
-- **Payload handling**: On live records, `entry.data` is omitted and inline
-  `encodedData` is detached from `entry.recordsWrite`; on deleted records,
-  inline `encodedData` is detached from `entry.initialWrite`. Callers fetch
-  record bytes separately when needed.
-- **Reply shape**: Returns `roleRecordId` and
-  `support: RecordsReadReplicationSupportEntry[]`, where each entry has
-  `{ isLatestBaseState: boolean, message: GenericMessage, encodedData?: string }`:
-  1. **Module closure**: Governing and active `ModulesConfigure` messages (up to
-     **64** configs, including transitive `uses` dependencies, excluding
-     built-in core modules).
-  2. **Physical ancestors**: Initial writes for the target record's physical
-     ancestor chain (excluding the target record itself; `isLatestBaseState: false`,
-     dataless).
-  3. **Active requester role**: The active role assignment record
-     (`isLatestBaseState: true`, with inline `encodedData`) plus its initial
-     write if updated (`isLatestBaseState: false`, dataless).
-  4. **Author-role proofs**: Initial writes for any role records needed to
-     replay role-authored messages in `[target, ...ancestors, delete?]`
-     (`isLatestBaseState: false`, dataless).
-  5. **Encryption control**: Current and envelope-referenced
-     `$encryption/audience` records (up to **16**, with inline `encodedData`)
-     plus, for live reads, the requester's matching `$encryption/delivery`
-     record(s) for each audience record matching `(resolvedRole.module, resolvedRole.modulePath, contextId)`.
-  Any support entry requiring inline data (`roleRecord`, `audienceRecord`, or
-  `delivery`) whose payload exceeds `30,000` bytes causes `400`
-  (`RecordsReadReplicationSupportUnsupported`).
+`Incomplete.missing` is a non-empty array. Each entry names one missing
+[[ref:Dependency]] precisely enough for the client to fetch it:
 
-## Sync Scopes, Link Identity, and Authorization
+| `type` | Properties | Missing | Reported for error code |
+|--------|-----------|---------|-------------------------|
+| `Module` | `module` | The configuration of that module | `ModuleAuthorizationModuleNotFound`, `ModulesConfigureComposedModuleNotInstalled` |
+| `InitialWrite` | `recordId`, `module?` | The initial write of that record | `RecordsWriteGetInitialWriteNotFound`; and a `RecordsDelete` answered `404` |
+| `Parent` | `recordId`, `module` | The record's parent | `ModuleAuthorizationParentRecordNotFound` |
+| `Ancestor` | `recordId`, `module?` | A more distant ancestor | `ModuleAuthorizationParentRecordNotFound`, `ModuleAuthorizationParentNotFoundConstructingRecordChain` |
+| `Role` | `module`, `modulePath`, `recipient`, `contextPrefix?` | The role record that makes `recipient` a holder of that role, in that context | `ModuleAuthorizationMatchingRoleRecordNotFound`, `EncryptionControlValidateDeliveryRecipientRoleRecordMissing` |
+| `Grant` | `permissionGrantId` | That permission grant | `GrantAuthorizationGrantMissing` |
+| `EncryptionControl` | `module`, `modulePath`, `tags?`, `recipient?` | An encryption control record, identified by its tags | `ModuleAuthorizationEncryptionRoleAudienceMissing`, `EncryptionControlValidateDeliveryAudienceMissing` |
+| `RecordData` | `recordId`, `dataCid`, `module?` | The data that an update without data refers to | `RecordsWriteMissingDataInPrevious`, `RecordsWriteMissingEncodedDataInPrevious` |
 
-### Canonical Sync Scopes
+When a record's parent is missing, the node checks every ancestor named in the
+record's `contextId` and reports all that are absent in one reply, root first,
+as `Ancestor` entries followed by the `Parent`. A client can then deliver the
+whole chain without one round trip per level.
 
-Sync agents support three canonical [[ref:Sync Scope]] variants:
+For a record of the Encryption module, `Module` and `Grant` refer to the module
+named by the record's `module` tag and the grant named by its `grantId` tag.
 
-1. **`full`** (`{ kind: "full" }`) — Full tenant replication feed (`filters: []`).
-2. **`moduleSet`** (`{ kind: "moduleSet", modules: NonEmptyStringArray }`) —
-   Canonical deduplicated, sorted union of module-root feeds (`{ module: uri }`
-   per module; `Messages.computeFingerprintScopes` fails closed and omits
-   `fingerprint` if any filter targets a built-in core module).
-3. **`context`** (`{ kind: "context", module: string, contextId: string, modulePaths: NonEmptyStringArray }`) —
-   Role-authorized, pull-only foreign context feed
-   (`{ interface: "Records", module, modulePath, contextIdPrefix: contextId }` per path).
+An entry ****MAY**** also carry `messageCid`, naming the exact message wanted.
 
-### Deterministic Link Identity
+### Replication Support
 
-An exact replication link is keyed by
-`(tenantDid, normalizedRemoteEndpoint, projectionId, authorizationEpoch)`.
-Both `projectionId` and `authorizationEpoch` are computed as unpadded
-`base64url(SHA-256(UTF-8(canonicalSortedJson)))`:
+A participant in a shared context, syncing under a role, starts with nothing:
+not the module definitions, not the ancestors of the records it may read, not
+the role records that authorize what others wrote. Fetching each of those
+through `Incomplete` replies would take many round trips, and some of them the
+participant may not be allowed to query at all.
 
-- **`projectionId`** (`version: "replication-log-feed-v1"`):
-  Hashes `{ scope: canonicalScope, tenantDid, version }`. Independent of
-  endpoint URL and permission grant IDs.
-- **`authorizationEpoch`** (`version: "messages-read-grants-v1"`):
-  - `owner`: `{ kind: "owner", version }`
-  - `delegate`: `{ delegateDid, grants: [{ dateExpires, dateGranted, id }, ...], kind: "delegate", version }`
-  - `role`: `{ actorDid, kind: "role", moduleRole, roleRecordId, version }`
+`RecordsRead` with `includeReplicationSupport: true` returns, in one reply,
+everything the participant's node needs in order to accept the record being
+read.
 
-For owned projections (`owner` / `delegate`), the durable link identity is
-endpoint-independent across replicas, while each endpoint maintains its own
-independent pull and push checkpoints. For foreign role links (`role`),
-`buildCurrentLinkIdentityKey` binds the exact pinned `remoteEndpoint` as foreign
-authority proof.
+A node ****MUST**** reject the request with status `400`
+(`RecordsReadReplicationSupportUnsupported`) unless it is signed and invokes a
+role that is nested in a context and that the author currently holds through a
+role record. This applies even when the author is the tenant or the record is
+published: the reply is built for that role.
 
-### Authorization Modes
+The reply is that of an ordinary `RecordsRead`, live or deleted, with these
+differences:
 
-| Mode | Direction | Mechanism | Notes |
-|---|---|---|---|
-| **Owner** | Bidirectional (pull & push) | Owner signs `Messages*` directly | Supports `full` and `moduleSet` scopes |
-| **Delegate** | Bidirectional (pull & push) | Target-issued `Messages.Read` permission grant(s) invoked via `permissionGrantIds` | Module-wide or unscoped grants; subtree grants (`modulePath` or `contextId`) are `metadataOnly` and excluded from both `full` and `moduleSet` sync scopes |
-| **Role** | Pull-only | `moduleRole` on `MessagesQuery` / `MessagesSubscribe` + `RecordsRead(includeReplicationSupport: true)` (optionally using `authorDelegatedGrant` when a delegate acts for `actorDid`) | Exact `{ interface: "Records", module, modulePath, contextIdPrefix }` filters; never pushes to foreign DWNs |
+- `entry.data` is omitted. The client reads the data separately if it wants it.
+- `roleRecordId` is always present.
+- `support` is present: an array of `{ message, isLatestBaseState, encodedData? }`.
 
-## Followed Contexts and Composed Extensions
+`support` contains, in this order:
 
-Foreign participants follow shared contexts via `followSource` using pull-only
-role authorization:
+1. **Module configurations**: for the record's module and every module it uses, both the configuration that governed each returned message and the newest one. Built-in modules are not included. At most 64.
+2. **Ancestors**: the initial write of each ancestor of the record, without data.
+3. **The requester's role**: the role record, with its data; preceded by its initial write if the role record has been updated.
+4. **Authors' roles**: for the record, its ancestors, and (for a deleted record) its delete, the initial write of the role record under which each was authored, when it was authored under a role other than the requester's.
+5. **Encryption control**: the current audience record for the requester's role in this context, and every audience record named by the record's `roleAudience` key entries, each with its data. At most 16. For a live record, each audience record for the requester's own role is followed by the requester's delivery record for it, when one exists.
 
-1. **Bootstrap & verification**: Issues `RecordsRead` with
-   `includeReplicationSupport: true` (and parallel data read when needed)
-   against the candidate remote endpoint, trying context-root direct-child
-   `$role: true` rules granting `read` in the module's `$actions` preference
-   order (`context role preference`). Verifies and admits the root module graph,
-   ancestor chain, active role assignment (`roleRecordId`), author role proofs,
-   and `$encryption/audience` + `$encryption/delivery` records.
-2. **Durable catalog (`FollowedSyncSource`)**: Persists a local catalog row
-   keyed by `id` (the accepted role record ID) with:
-   - `acceptanceId` — local handle-fencing lifetime (re-following after removal
-     creates a new `acceptanceId` even if the role record ID `id` is unchanged).
-   - `remoteEndpoint` — exact pinned host endpoint URL.
-   - `sourceDid`, `actorDid`, `rootModule`, `contextId`, `roles` — foreign
-     context identity and active role metadata.
-   - `modules` — map containing the root module scope and any explicitly
-     selected composed consumer module extensions (`$ref` attachments).
-3. **Composed consumer module links**: Each selected composed consumer module
-   receives its own `context` replication link pinned to the root's accepted
-   `remoteEndpoint` only after verifying:
-   - Its published `ModulesConfigure` graph and exact `$ref` attachment to the
-     root context;
-   - Readable paths (`resolveModuleRoleScope`) and any required delegated grants;
-   - A live role feed probe (`MessagesQuery` with `moduleRole`, verifying
-     `reply.roleRecordId`).
-   Unavailable optional extensions are recorded as `null` in
-   `FollowedSyncSource.modules` without blocking the root context.
+`isLatestBaseState` tells the receiving client how to apply each entry:
+entries marked `false` are delivered without data, as ancestors only.
 
-## Reconciliation Protocol and Live Sync
+If the support cannot be assembled within these bounds, or an entry that must
+carry data is too large to be inline, the node rejects the request with status
+`400` (`RecordsReadReplicationSupportUnsupported`).
 
-### Checkpoint and Token-Domain Invariants
+## What a Sync Client Does
 
-Implementations ****MUST**** enforce the following checkpoint rules:
+### Sync Scopes
 
-1. Compare [[ref:Progress Token]] positions **only** when both `streamId` and
-   `epoch` match. A token from another [[ref:Token Domain]] is neither newer nor
-   older and requires resetting/re-establishing the baseline.
-2. Advance a [[ref:Direction Checkpoint]] **only** after:
-   - a durable-feed page (or its contiguous prefix) has settled,
-   - a complete authenticated live socket event has passed the same closure
-     admission policy, or
-   - equal paired-subscription `{ head, fingerprint }` snapshots establish the
-     initial baseline.
-   A transport lifecycle event, `eose` marker, echo-suppression hit, or
-   unprocessed socket cursor is **never** checkpoint evidence.
-3. Validate persisted checkpoints prior to first query; reset invalid tokens and
-   rebuild from durable feed inventory.
+A [[ref:Replication Link]] covers one [[ref:Sync Scope]]:
 
-### Startup Paired Subscription Snapshot (Owner / Delegate)
+| Scope | `MessagesQuery` filters | Fingerprint |
+|-------|-------------------------|-------------|
+| **Full** — everything the tenant has | `[]` | yes |
+| **Module set** — one or more modules | `{ "module": <uri> }` for each module | yes |
+| **Context** — one shared context in someone else's node | `{ "interface": "Records", "module": <uri>, "modulePath": <path>, "contextIdPrefix": <contextId> }` for each readable path | no |
 
-On live sync startup for owner and delegate links:
+A module-set scope ****MUST NOT**** name a built-in module; their records
+travel with the modules they are about.
 
-1. Open cursorless `MessagesSubscribe` subscriptions on both the remote and
-   local DWNs.
-2. Compare their reply `{ head, fingerprint }` snapshots (captured after live
-   listeners are active, with `head` captured before `fingerprint`).
-3. If both replies include valid `head` tokens and identical defined
-   `fingerprint` values (including matching 64-zero empty-scope fingerprints),
-   commit both pull and push checkpoints immediately without paging
-   `MessagesQuery`.
-4. Otherwise run durable pull and push reconciliation from persisted
-   checkpoints.
+### Authority
 
-### Pull Flow (Remote → Local)
+| Mode | Who | How requests are authorized | Scopes | Direction |
+|------|-----|-----------------------------|--------|-----------|
+| **Owner** | The tenant's own agent | Signed by the tenant | Full, module set | Pull and push |
+| **Delegate** | An application acting for the tenant | `Messages`/`Read` grants from the tenant, invoked with `permissionGrantIds` | Full (with a grant for all modules) or module set (with a grant per module) | Pull and push |
+| **Role** | A participant in someone else's context | `moduleRole`, optionally through the participant's own delegate | Context | Pull only |
 
-1. Page remote `MessagesQuery` (default `limit: 100`) strictly after the
-   persisted pull [[ref:Direction Checkpoint]].
-2. On initial or post-`410` reset owner/delegate diff pulls when local storage
-   already holds CIDs, dynamically toggle `cidsOnly` (starting with
-   `cidsOnly: true`, re-reading the page with `cidsOnly: false` when more than
-   one entry is missing locally); resumed cursor pulls never use `cidsOnly`.
-3. For missing messages, large payloads (`> 30,000` bytes), or missing
-   `DependencyRef`s returned by local `Incomplete`:
-   - On owner/delegate links, fetch CID-addressed entries and large payloads via
-     `MessagesRead`, and resolve non-CID `DependencyRef`s via `ModulesQuery`
-     (`Module`), `RecordsQuery` (`Parent`, `Ancestor`, `InitialWrite`, `Role`,
-     `Grant`), `MessagesQuery` (`EncryptionControl`), and `RecordsRead`
-     (`RecordData`).
-   - On role links, fetch target closure bundles via `RecordsRead` with
-     `includeReplicationSupport: true`.
-4. Order each [[ref:Dependency Closure]] topologically before admission (up to
-   `MAX_ADMISSION_PASSES = 128`) and admit locally via
-   `Dwn.applyReplicatedMessage`.
-5. Advance the pull checkpoint to `reply.cursor` once the entire page settles
-   (holding the checkpoint at the page start if any root is deferred).
+Grants narrowed to a module path or a context give access to messages without
+their data, so they cannot back a full or module-set link.
 
-### Push Flow (Local → Remote)
+A role link never pushes. A participant's own writes reach the context owner's
+node the ordinary way, as messages addressed to that tenant.
 
-1. Page local `MessagesQuery` strictly after the persisted push
-   [[ref:Direction Checkpoint]].
-2. Send entries to the remote endpoint via **`dwn.applyReplicatedMessage`**:
-   - Over HTTP binary framing (`application/vnd.enbox.dwn-rpc`) for streaming
-     data, large messages, or requests carrying `includeMaterializationConfirmation: true`,
-     `signal`, or `timeoutMs`; or
-   - Opportunistically over an already-connected pooled WebSocket for
-     non-`RecordsWrite` messages, `dataSize === 0`, `ancestryOnly: true`, or
-     small inline `params.encodedData` writes whose complete UTF-8 JSON-RPC
-     frame is `<= 64 KiB` (see the
-     [DWN Transport Protocol](https://dwn-transport-spec.pages.dev)).
-3. Treat the remote DWN as the **dependency authority**: when the remote returns
-   `Incomplete { missing }`, read the requested local dependencies (including
-   ancestry-only initial writes where applicable), push them in dependency
-   order, and retry the root.
-4. Advance the push checkpoint after the page (or its settled contiguous prefix)
-   succeeds or transitions into tracked quota blocks.
+Pushing needs no authority of its own. A node judges each delivered message by
+its own signatures.
 
-### Live Sync, Settle Checks, Echo Suppression, and Drain
+### Link State
 
-- **Cursorless live subscriptions**: Live remote pull and local push
-  `MessagesSubscribe` streams open and reconnect **cursorless** (never relying
-  on cursor-mode WS catch-up replay). When the transport client reconnects
-  (including browser `online` / `visibilitychange` wake health checks owned by
-  `WebSocketDwnRpcClient`), its `reconnected` signal causes the agent to
-  schedule durable pull and push reconciliation passes from persisted
-  checkpoints to close any gap.
-- **Direct live admission & coalesced push wakes**: Complete remote socket
-  events (`isLatestBaseState !== undefined`) are admitted in order through the
-  per-link serializer (`SyncLinkExecutor`), advancing the pull checkpoint per
-  event and gating WebSocket `rpc.ack` on handler completion. Incomplete events
-  or events arriving before baseline/during recovery coalesce a durable pull
-  wake. Local live write events coalesce a durable push wake resuming from the
-  push checkpoint.
-- **Probe-first periodic settle checks**: Run every **5 minutes** (`"5m"`) by
-  default. Owner/delegate links probe remote and local fingerprints
-  (`cidsOnly: true, limit: 1`) first and reconcile whenever fingerprints diverge;
-  role links (which carry no fingerprints) reconcile directly (serving as the
-  durable backstop for sparse feeds and dropped wakes).
-- **Bidirectional echo suppression**: Tracks recently pulled and pushed CIDs per
-  `(tenantDid, messageCid, remoteEndpoint)` (60-second TTL, 10,000-entry cap per
-  direction) to avoid immediate transfer loops without treating cache hits as
-  checkpoint evidence.
-- **Convergence drain (`drainTo`)**: Verifies two consecutive stable convergence
-  snapshots before reporting complete.
-- **Pull currentness**: Application-facing `ReplicationCurrentness` reports
-  `"caught-up"` only when every selected link is live, online, and pull-current
-  (baseline established and no pending pull work); otherwise `"syncing"` or
-  `"error"`.
+For each link a client keeps a pull [[ref:Checkpoint]] and a push
+[[ref:Checkpoint]]. Nodes keep nothing.
 
-## Fault Tolerance: Quota Blocks, Deferred Pulls, Dead Letters, and Repair
+A client needs a stable way to recognize "the same link" across restarts, and
+to notice when the link's scope or authority has changed so that old
+checkpoints are not reused. The reference implementation derives two
+identifiers, each the unpadded base64url SHA-256 of a JSON object serialized
+with sorted keys:
 
-These four mechanisms handle distinct failure classes and ****MUST NOT**** be
-conflated:
+- a **projection ID** from `{ scope, tenantDid, version: "replication-log-feed-v1" }`, identifying what is synced; and
+- an **authorization epoch** from `{ kind: "owner", version }`, or `{ kind: "delegate", delegateDid, grants: [{ id, dateGranted, dateExpires }, …], version }`, or `{ kind: "role", actorDid, moduleRole, roleRecordId, version }`, with `version: "messages-read-grants-v1"`, identifying the authority.
 
-1. **Quota blocks (remote push quota rejections)**:
-   - Triggered when a remote DWN rejects a push with JSON-RPC `-32600` carrying
-     `TenantMessageQuotaExceeded` or `TenantStorageQuotaExceeded`.
-   - Persisted durably per link as active quota blocks with exponential probe
-     backoff (**`30s`**, **`1m`**, **`5m`**, **`15m`**, **`30m`**), transitioning
-     `RemoteSyncStatus.state` to `"quota-blocked"`.
-   - Allows the push checkpoint to advance past blocked roots while retaining
-     historical resolved-omission records (`supersededAt`) so fingerprint
-     comparisons can account for intentionally omitted CIDs without triggering
-     spurious mismatch resets.
-   - Probed directly when due, independent of feed pagination.
-2. **Deferred pulls (temporary remote pull admission failures)**:
-   - Triggered when a remote root returns `Deferred` (e.g.,
-     `record-data-unavailable`, `resolver-unavailable`, `storage`,
-     `tenant-inactive`).
-   - Holds the pull checkpoint until the root succeeds, disappears, or exceeds
-     **24 hours**.
-   - After 24 hours, ordinary owner/delegate links dead-letter the root with
-     `errorCode: "Deferred"` and advance the checkpoint. **Role links never
-     dead-letter deferred pulls.**
-3. **Dead letters (permanent admission failures)**:
-   - Keyed by `(tenantDid, messageCid, remoteEndpoint)` for terminal `Invalid`
-     outcomes (or expired ordinary deferred pulls).
-   - Automatically cleared (`clearDeadLetterForTenant`) if the same CID later
-     succeeds.
-4. **Bounded repair and pause policy**:
-   - Transient failures trigger bounded repair (`DEFAULT_MAX_REPAIR_ATTEMPTS = 3`,
-     backoff **`1s`**, **`3s`**, **`10s`**): closes subscriptions, reconciles
-     from current checkpoints (resetting checkpoints **only** on
-     `410 ProgressGap`), and reopens subscriptions.
-   - Exhausting transient repair keeps the link in `"repairing"` (retried on
-     periodic settle checks or explicit `retryRemoteNow`).
-   - A link transitions to **`"paused"`** on:
-     - terminal authorization or role loss,
-     - explicit `pauseIdentity(...)` (e.g., confirmed inactive wallet Connect
-       approval),
-     - role-link integrity errors (`RoleReplicationSupportError`,
-       `RoleFeedAdmissionError`, `FollowedSourceRoleRecordMismatchError`), or
-     - **3 consecutive identical unexplained verified fingerprint mismatches**
-       (each mismatch resets both checkpoints before re-reconciling).
+A link is then keyed by tenant, endpoint, projection ID, and authorization
+epoch. These identifiers are local to the client and never appear on the wire.
 
-## Request-Bounded Sync Engine (`sync-next` Profile)
+### Checkpoint Rules
 
-In addition to the contiguous-checkpoint engine above, Enbox defines a
-request-bounded checkpoint-and-queue engine (`sync-next`,
-`SyncNextProgressStore` + `SyncNextRunner`) that prevents a single stuck record
-from stalling feed pagination:
+These rules are what make sync correct. A client ****MUST**** follow them.
 
-### Progress Store Model
+1. **Compare within a domain only.** A token from another [[ref:Token Domain]] is neither ahead nor behind. If the node's domain changes, or a query answers with a `ProgressGap`, discard the checkpoint and start again from the beginning of the feed.
+2. **Advance only on evidence.** A checkpoint moves forward only when
+   - every entry of a `MessagesQuery` page up to the new position has been delivered or deliberately set aside (see [Failure Handling](#failure-handling)); or
+   - an event from a live subscription has been fully admitted, and every earlier event of that subscription has been; or
+   - the two nodes have just been shown to agree (see [Establishing a Baseline](#establishing-a-baseline)).
+3. **Nothing else counts.** A subscription opening, an `eose`, a transport reconnecting, a message the client believes it has seen before, or a cursor on an event that has not been admitted, is not evidence of progress.
+4. **Validate before use.** Before the first query with a stored checkpoint, check that it is well formed; if not, discard it.
 
-Per exact link `(tenantDid, normalizedRemoteEndpoint, projectionId, authorizationEpoch)`
-distinguished by a `lifetimeId`:
-1. Independent `pullCheckpoint` and `pushCheckpoint` tokens.
-2. **Inbound quarantine** (`SyncNextQuarantineEntry`): Retains a structured
-   clone of unresolved remote feed entries after the pull checkpoint advances,
-   subject to a **`1 MiB` (`1,048,576` bytes)** per-entry serialized UTF-8 cap
-   and a tenant-wide hard bound of **`10,000` entries** and **`64 MiB`**
-   serialized UTF-8 size (including rows retained after a link retires).
-3. **Outbound delivery obligations** (`SyncNextDeliveryObligation`):
-   Endpoint-specific receipts (source receipt, retry outcome, optional
-   `writeRecordId`, `wasLatestBaseState` flag — never duplicating record bodies)
-   bounded at **`10,000` rows per link**.
+A page whose entries cannot all be resolved leaves the checkpoint where the
+unresolved entry is, so that entry is seen again.
 
-Feed-page preparation (`prepareSyncNextFeedPage`) verifies strictly ascending
-source receipt order, and atomic page commits (`commitPullPage` /
-`commitPushPage`) execute under a cross-context lock verifying exact
-token-domain continuity, `(previous, checkpoint]` bounds, receipt uniqueness,
-and mutually exclusive + exhaustive settled/retained dispositions before
-advancing checkpoints. Full reset clears checkpoints *before* clearing pending
-rows so an interrupted reset cannot keep a checkpoint covering deleted work.
+### Pull
 
-### Four Bounded Primitives and Runner Budget
+To bring the local node up to date with the remote node:
 
-1. **One-page pull intake**: Queries at most **100** remote feed entries,
-   verifies CIDs and inline data, admits roots using received + local support,
-   and atomically commits settled entries + new quarantine rows. Missing bodies
-   or remote dependencies enter quarantine without extra point reads.
-2. **One-row quarantine retry**: Retries the oldest retained quarantine row
-   (ordered by durable attempt timestamp), first requesting local
-   [[ref:Materialization Confirmation]] (`includeMaterializationConfirmation: true`)
-   before fetching from remote; settles only the selected root CID.
-3. **One-page push intake**: Queries at most **100** local feed entries, pushes
-   via `dwn.applyReplicatedMessage`, and commits settled receipts + outbound
-   obligations. A handled current `RecordsWrite` atomically covers older
-   same-record write obligations through that source position on that link
-   (`RecordsDelete` does not cover prior writes because the newest pre-delete
-   write governs tombstone visibility).
-4. **One-row delivery retry**: Retries the oldest outbound obligation by reading
-   from the local DWN by CID (sending non-latest initial writes as
-   `ancestryOnly: true`), verifying link lifetime and attempt timestamp on
-   settlement.
+1. Query the remote feed after the pull checkpoint, with the link's filters. The default page size is 100.
+2. For each entry the local node does not hold, obtain the message and, for a `RecordsWrite`, its data. Data up to the inline limit arrives in the entry as `encodedData`; larger data is fetched with `MessagesRead` (owner and delegate links) or `RecordsRead` (role links).
+3. Deliver each message to the local node by replicated admission.
+4. On `Incomplete`, fetch the missing [[ref:Dependencies]] from the remote node, deliver them first, and retry. See [Resolving Dependencies](#resolving-dependencies).
+5. When the page is settled, advance the pull checkpoint to the reply's `cursor`. Repeat until `drained` is `true`.
 
-`SyncNextRunner` composes these four primitives per direction under a shared
-keyed endpoint permit with a default remote-request budget of **`32`** and
-minimum of **`3`** (giving feed pages the full budget when the pending queue is
-empty, or roughly half while reserving minimum attempt capacity — `2` requests
-for role quarantine, `1` for ordinary pending recovery — with feed pages always
-running before pending retries so a pathological record cannot starve fresh
-traffic).
+When a client starts from an empty checkpoint against a local node that
+already holds data, most entries will be duplicates. It ****MAY**** query with
+`cidsOnly: true` to learn which messages are missing before fetching any, and
+switch to full entries once several are.
+
+### Push
+
+To bring the remote node up to date with the local node:
+
+1. Query the local feed after the push checkpoint, with the link's filters.
+2. Deliver each entry to the remote node by replicated admission, with its data.
+3. On `Incomplete`, the remote node has said exactly what it lacks. Read those messages from the local node, deliver them first, and retry.
+4. When the page is settled, advance the push checkpoint.
+
+The remote node is the authority on what it needs. A client ****SHOULD NOT****
+guess at dependencies in advance; it learns them from `Incomplete`.
+
+A retained, non-current initial write is pushed without data. It is an
+ancestor only.
+
+### Resolving Dependencies
+
+A missing dependency is fetched from the node that has it. With owner or
+delegate authority:
+
+| Dependency | Fetched with |
+|------------|--------------|
+| Any entry with `messageCid` | `MessagesRead` |
+| `Module` | `ModulesQuery` for that module |
+| `InitialWrite`, `Parent`, `Ancestor`, `Grant` | `RecordsQuery` by `recordId` |
+| `Role` | `RecordsQuery` by `module`, `modulePath`, `recipient`, and `contextId` |
+| `EncryptionControl` | `MessagesQuery` filtered to the control path of that module, selecting the record whose tags (and recipient) match |
+| `RecordData` | `RecordsRead` of the record |
+
+With role authority, a client fetches the whole support bundle for the record
+with `RecordsRead` and `includeReplicationSupport: true`.
+
+A fetched dependency can itself be incomplete. The client keeps resolving until
+the [[ref:Closure]] is whole, then delivers it so that every message follows
+what it depends on:
+
+- a module's configuration before any record of that module, and after the configurations of the modules it uses;
+- a parent record before its children;
+- a record's initial write before its updates and its delete;
+- a permission grant before any message that invokes it and before any grant key record that names it;
+- a role record before any message that invokes the role; and
+- an audience record before any message whose encryption refers to it.
+
+The reference implementation gives up on a closure after 128 rounds.
+
+A client ****MUST**** verify what it fetches before delivering it: that a
+message has the CID it was asked for by, and that data matches the message's
+`dataCid` and `dataSize`. The destination node verifies everything else.
+
+### Establishing a Baseline
+
+Paging through a long feed to discover that nothing is missing is wasteful.
+When a link's scope has a fingerprint, a client can establish both checkpoints
+at once:
+
+1. Open a `MessagesSubscribe` without a cursor on the remote node and on the local node, with the link's filters.
+2. If both replies carry a `head` and a `fingerprint`, and the fingerprints are equal, the two nodes hold the same messages. Set the pull checkpoint to the remote `head` and the push checkpoint to the local `head`.
+3. Otherwise reconcile by [Pull](#pull) and [Push](#push) from the stored checkpoints.
+
+This is sound because each node reads `head` before `fingerprint` and after its
+subscription is active (see [Order of Observation](#order-of-observation)):
+anything committed after `head` arrives on the subscription.
+
+### Staying Live
+
+After the baseline, a client keeps the two nodes in step with the two
+subscriptions.
+
+- **Remote events.** An event from the remote subscription is a message the local node may lack. The client admits it, with its closure, exactly as in [Pull](#pull), and then advances the pull checkpoint to the event's `cursor`. Events are handled strictly in order, and the transport acknowledgement of an event is withheld until it has been handled.
+- **Local events.** An event from the local subscription means the local feed has grown. The client runs [Push](#push) from the push checkpoint. Bursts of events need only one push run.
+- **Anything unclear becomes a durable run.** An event that arrives before the baseline is established, or that cannot be admitted directly, is not processed on its own. It triggers a [Pull](#pull) from the stored checkpoint instead.
+
+Live subscriptions are always opened **without a cursor**. After a
+disconnection the client reopens them, again without a cursor, and runs
+[Pull](#pull) and [Push](#push) from the stored checkpoints to cover whatever
+happened in between. The feed query, not subscription replay, is what closes
+gaps.
+
+**Echoes.** A message the client has just pushed to the remote node comes back
+on the remote subscription, and a message just pulled appears on the local
+one. A client ****MAY**** remember recently transferred CIDs per endpoint to
+avoid moving them back (the reference implementation keeps up to 10,000 for 60
+seconds in each direction). Such a memory is only an optimization; a remembered
+CID is never grounds for advancing a checkpoint.
+
+### Checking Convergence
+
+Subscription events can be lost, and positions in a filtered feed are sparse,
+so a client cannot prove from events alone that nothing was missed. It
+****MUST**** check periodically. The default interval is five minutes.
+
+- For a link whose scope has a fingerprint: query both nodes with `cidsOnly: true` and `limit: 1` and compare the fingerprints. If they are equal, the nodes agree. If not, reconcile.
+- For a context link, which has no fingerprint: reconcile.
+
+If the fingerprints still differ after a reconciliation, and the difference is
+not explained by messages the client deliberately left undelivered (see
+[Failure Handling](#failure-handling)), the checkpoints may be wrong. The
+client resets both and reconciles from the beginning. After three such
+mismatches in a row that look the same, the reference implementation stops the
+link and reports it, rather than loop.
+
+A client ****SHOULD**** report a replica as up to date only while every one of
+its links is connected, has a baseline, and has no pull work outstanding.
+
+### Following a Shared Context
+
+A participant who has been given a role in a context on someone else's node
+can keep a local copy of that context:
+
+1. **Bootstrap.** Read the context's root record from the owner's node with `RecordsRead` and `includeReplicationSupport: true`, invoking the role. When the module offers several roles that can read the root, try them in the order their rules appear in the root path's `$actions`. Admit the returned support, then the record, into the local node.
+2. **Remember what was accepted.** Record the owner's DID, the exact endpoint used, the participant's DID, the root module, the context ID, the role, and the ID of the role record. If the participant stops following and later follows again, treat it as a new acceptance even if the role record is the same.
+3. **Sync.** Open a context link for the module's paths that the role may read, authorized by that role, against that same endpoint.
+4. **Extensions.** A module that attaches its own records beneath the context (see *Composition* in the DWN Specification) is synced by a link of its own, to the same endpoint, after checking that the module really attaches to this context, that the role may read some of its paths, and that the owner's node answers a role-authorized `MessagesQuery` for them. An extension that cannot be verified is skipped; it does not block the context.
+
+Every role-authorized reply names the role record that authorized it in
+`roleRecordId`. A client ****MUST**** check that it is the role record it
+accepted, and stop the link if it is not.
+
+## Failure Handling
+
+Four kinds of failure need different responses. A client ****MUST NOT****
+treat one as another.
+
+| Failure | Cause | Response |
+|---------|-------|----------|
+| **Quota** | The remote node refuses a push because the tenant is over its message or storage quota (see the transport specification) | Set the message aside and let the push checkpoint pass it. Retry it on a growing schedule (defaults: 30 seconds, 1, 5, 15, then 30 minutes). Remember that it is deliberately undelivered, so that the resulting fingerprint difference is understood |
+| **Deferral** | Admission answered `Deferred`: the node cannot decide yet | Hold the pull checkpoint at this message and retry. After a long time (default: 24 hours) an owner or delegate link gives up on the message as below. A role link never gives up |
+| **Rejection** | Admission answered `Invalid` | Record the message as permanently failed for this endpoint, and move on. If the same message is later accepted, forget the failure |
+| **Link trouble** | The transport fails, or reconciliation fails for a reason not tied to one message | Close the subscriptions, reconcile from the stored checkpoints, and reopen (defaults: three attempts, after 1, 3, and 10 seconds). Reset checkpoints only on a `ProgressGap`. If it keeps failing, keep trying at each convergence check |
+
+A link is **stopped**, and needs intervention, when:
+
+- its authority is gone: a grant was revoked or expired, or the role was removed (see *Error Codes* in the DWN Specification);
+- a role-authorized reply does not match what the client accepted; or
+- its fingerprints keep disagreeing, as described in [Checking Convergence](#checking-convergence).
 
 ## Security Considerations
 
-1. **End-to-end message integrity**: Replication feeds and sync relays are
-   untrusted carriers. Every admitted message is re-verified by the destination
-   DWN (CID recomputation, JWS signature verification, module rules, grants, and
-   `encryptionCid` binding).
-2. **Point-of-use verification**: Sync engines ****MUST NOT**** treat cached
-   connectivity flags, unprocessed socket cursors, echo-suppression hits, or
-   out-of-domain fingerprints as proof of convergence or delivery.
-3. **Materialization confirmation privilege boundary**:
-   `includeMaterializationConfirmation: true` reveals local data presence and is
-   therefore restricted over network transport to authenticated Local Node
-   Profile HTTP connections (see the
-   [DWN Transport Protocol](https://dwn-transport-spec.pages.dev)).
-4. **Role-link isolation**: Foreign role links are strictly pull-only, bind the
-   pinned `remoteEndpoint` via `buildCurrentLinkIdentityKey`, validate active
-   `roleRecordId` on every feed probe and bootstrap read, and never dead-letter
-   deferred pulls prematurely.
-5. **Quarantine trust boundary**: Local quarantine stores hold cloned feed
-   entries within the same local storage trust boundary as the local DWN and
-   re-validate CIDs and inline bytes on retry before DWN admission.
-6. **Resource exhaustion bounds**: Bounded page sizes (`100`), bounded admission
-   passes (`128`), bounded `RecordsRead` support bundles (`64` module configs,
-   `16` audience records), bounded echo caches (`10,000`), and hard
-   quarantine/obligation caps (`1 MiB` per entry, `10,000` rows / `64 MiB`
-   tenant quarantine, `10,000` obligations per link) prevent unbounded memory
-   or disk growth from malicious peers.
+1. **Nodes verify everything.** Sync clients and the transport are not trusted. A destination node recomputes CIDs, verifies signatures, and applies its module rules, grants, and encryption checks to every message, exactly as if the author had sent it.
+2. **Check at the point of use.** A client ****MUST NOT**** infer agreement or delivery from a connection being up, an event having been received, a message looking familiar, or a fingerprint that covers something other than the link's scope.
+3. **Confirmation of local data is a local privilege.** `includeMaterializationConfirmation` reveals whether a node holds a record's data. A node ****MUST**** refuse it to callers that are not trusted as local.
+4. **Role links are pinned.** A context link is bound to the exact endpoint and role record that were accepted, checks `roleRecordId` on every reply, and never pushes.
+5. **Bounds.** Pages are bounded (100 entries by default), closures are bounded (128 rounds), and support bundles are bounded (64 module configurations, 16 audience records), so that a misbehaving peer cannot make a client or node do unbounded work for one message.
 
-## Normative References
+## References
+
+### Normative References
 
 [DWN Specification](https://dwn-spec.pages.dev)
-~ Enbox Decentralized Web Node Specification.
+~ Messages, interfaces, the message feed, permissions, and encryption.
 
-[DWN Transport Protocol Specification](https://dwn-transport-spec.pages.dev)
-~ Enbox Decentralized Web Node Transport Protocol Specification.
-
-[Enbox Connect Protocol Specification](https://web5-connect-spec.pages.dev)
-~ Enbox Connect Protocol Specification.
+[DWN Transport Protocol](https://dwn-transport-spec.pages.dev)
+~ The JSON-RPC binding of `dwn.processMessage` and `dwn.applyReplicatedMessage`.
 
 [[spec:RFC2119]]
-~ [Key words for use in RFCs to Indicate Requirement Levels](https://datatracker.ietf.org/doc/html/rfc2119). S. Bradner. March 1997.
+~ [Key words for use in RFCs to Indicate Requirement Levels](https://www.rfc-editor.org/rfc/rfc2119).
 
-[[spec:RFC4648]]
-~ [The Base16, Base32, and Base64 Data Encodings](https://datatracker.ietf.org/doc/html/rfc4648). S. Josefsson. October 2006.
+### Informative References
 
-[[spec:RFC8259]]
-~ [The JavaScript Object Notation (JSON) Data Interchange Format](https://datatracker.ietf.org/doc/html/rfc8259). T. Bray. December 2017.
+[Enbox Connect Protocol](https://web5-connect-spec.pages.dev)
+~ How an application obtains the grants used for delegate sync.

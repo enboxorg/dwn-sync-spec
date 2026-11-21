@@ -1,0 +1,532 @@
+{
+  "suite": "dwn-sync-spec/replicated-admission",
+  "spec": "https://dwn-sync-spec.pages.dev#replicated-message-admission",
+  "description": "Live applyReplicatedMessage conformance scenarios covering Applied, ancestryOnly completion, Duplicate (+ materialized), Superseded (+ currentWriteMaterialized), Incomplete (Module, Ancestor+Parent chain, InitialWrite), Deferred (tenant-inactive), and Invalid.",
+  "scenarios": [
+    {
+      "id": "admission-lifecycle-and-dependencies",
+      "description": "Full replicated admission progression across missing Module, multi-level Ancestor+Parent chain, ancestry-only write completion, materialization confirmation, InitialWrite dependency, Superseded, and Invalid.",
+      "tenant": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6Ii1nLThSZkhZMjRfUk8zc01MQUFNdFlNeUxXdFJqT0tSbWJtRmNtTmREV00iLCJraWQiOiJMS3BzMVp6V09QektCRnAxOUpIWWs1ZUp3VV9BOHJmazk3ODBVNFFGMWRzIn0",
+      "steps": [
+        {
+          "name": "incomplete-missing-module",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root/folder/item",
+              "parentId": "bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54",
+              "dataCid": "bafkreib7pnls3yi5afsblttfovyzqvw34e63lwqbesrtjvxqq4be7r2t2y",
+              "dataSize": 7,
+              "dateCreated": "2026-06-01T00:03:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:03:00.000000Z",
+              "dataFormat": "text/plain"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm/bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54/bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlnNm5zYmE2a3l3YnRmaHEzeG5veGZucnZtbnZ1dGZrdHgzdnRpdWk0a2RtM3B4Y3B5MnphIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlkMnhicXB6bmQyNTVqaHp5YmNjYzd4aHQyeXRlYndvMjdiNWpwbGo0bWU3bTJvc3duNGRxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0vYmFmeXJlaWRidDV3Y2FrMnpkc25pbzZvcm13M2l4ZHJlc210dmc1cmU3cW10dXN1bjc3aGQzNGVpNTQvYmFmeXJlaWc2bnNiYTZreXdidGZocTN4bm94Zm5ydm1udnV0Zmt0eDN2dGl1aTRrZG0zcHhjcHkyemEifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "QKgbkvE_iU4D5OKdkjBmNLFJyqZADOxxjXXdQVtGncjdBkVfK3V5qFOG63c2YUsCPz8Cb3QkBNmrFvP6zsl1Ag"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "aXRlbS12MQ",
+          "expect": {
+            "result": {
+              "kind": "Incomplete",
+              "missing": [
+                {
+                  "type": "Module",
+                  "module": "https://example.com/modules/tree"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "applied-module-configure",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Modules",
+              "method": "Configure",
+              "messageTimestamp": "2026-06-01T00:00:00.000000Z",
+              "definition": {
+                "module": "https://example.com/modules/tree",
+                "published": true,
+                "types": {
+                  "root": {
+                    "dataFormats": [
+                      "application/json"
+                    ]
+                  },
+                  "folder": {
+                    "dataFormats": [
+                      "application/json"
+                    ]
+                  },
+                  "item": {
+                    "dataFormats": [
+                      "text/plain"
+                    ]
+                  }
+                },
+                "structure": {
+                  "root": {
+                    "folder": {
+                      "item": {}
+                    }
+                  }
+                }
+              }
+            },
+            "authorization": {
+              "signature": {
+                "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWJ6YjR1cXlic2I2ZzVkcm9sdjd3NG94cWpxNXh1N2xpcm1ldTd3cWhzNnh1bGF0NnRmY2UifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "E4XA3Gq6D71_6rmxIXr-ICRSB7hlDUlPg81d_vDnVGe2PL0OjT1rqX1CMKT1xxp-zQZd3nkRH5dMPtNma-kwBw"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "resultKind": "Applied"
+          }
+        },
+        {
+          "name": "incomplete-missing-ancestor-and-parent-chain",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root/folder/item",
+              "parentId": "bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54",
+              "dataCid": "bafkreib7pnls3yi5afsblttfovyzqvw34e63lwqbesrtjvxqq4be7r2t2y",
+              "dataSize": 7,
+              "dateCreated": "2026-06-01T00:03:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:03:00.000000Z",
+              "dataFormat": "text/plain"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm/bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54/bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlnNm5zYmE2a3l3YnRmaHEzeG5veGZucnZtbnZ1dGZrdHgzdnRpdWk0a2RtM3B4Y3B5MnphIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlkMnhicXB6bmQyNTVqaHp5YmNjYzd4aHQyeXRlYndvMjdiNWpwbGo0bWU3bTJvc3duNGRxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0vYmFmeXJlaWRidDV3Y2FrMnpkc25pbzZvcm13M2l4ZHJlc210dmc1cmU3cW10dXN1bjc3aGQzNGVpNTQvYmFmeXJlaWc2bnNiYTZreXdidGZocTN4bm94Zm5ydm1udnV0Zmt0eDN2dGl1aTRrZG0zcHhjcHkyemEifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "QKgbkvE_iU4D5OKdkjBmNLFJyqZADOxxjXXdQVtGncjdBkVfK3V5qFOG63c2YUsCPz8Cb3QkBNmrFvP6zsl1Ag"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "aXRlbS12MQ",
+          "expect": {
+            "result": {
+              "kind": "Incomplete",
+              "missing": [
+                {
+                  "type": "Ancestor",
+                  "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+                  "module": "https://example.com/modules/tree"
+                },
+                {
+                  "type": "Parent",
+                  "recordId": "bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54",
+                  "module": "https://example.com/modules/tree"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "applied-root-ancestry-only",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root",
+              "dataCid": "bafkreidsbu726vmdnwgaiwitbeylzjldwso3kj3ing4dnoccdcmv66thui",
+              "dataSize": 15,
+              "dateCreated": "2026-06-01T00:01:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkbjNjanlmZ25sbWN6dWRtaDcyZWN1Z2RweGlqZjZqM2Qyd21laTM1bml1NmoyeW0yM3ptIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWloZnh6ZHA0eGlwajRsNXd2cGU1cmgyNnJyZGt0YjVnd3NtZGg1ZXN5ZHB5dmFxcmJtZjZxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0ifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "dQQGly3EiViGZhinOT-lloalpqkyXAoM6MtIU7nrPx1f9LiVRtlBBUTx0_na9Zs_4vf5oVs3if9qhLKfzMuDAw"
+                  }
+                ]
+              }
+            }
+          },
+          "dataPresent": false,
+          "expect": {
+            "resultKind": "Applied",
+            "ancestryOnly": true
+          }
+        },
+        {
+          "name": "complete-root-with-data-moves-position",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root",
+              "dataCid": "bafkreidsbu726vmdnwgaiwitbeylzjldwso3kj3ing4dnoccdcmv66thui",
+              "dataSize": 15,
+              "dateCreated": "2026-06-01T00:01:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkbjNjanlmZ25sbWN6dWRtaDcyZWN1Z2RweGlqZjZqM2Qyd21laTM1bml1NmoyeW0yM3ptIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWloZnh6ZHA0eGlwajRsNXd2cGU1cmgyNnJyZGt0YjVnd3NtZGg1ZXN5ZHB5dmFxcmJtZjZxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0ifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "dQQGly3EiViGZhinOT-lloalpqkyXAoM6MtIU7nrPx1f9LiVRtlBBUTx0_na9Zs_4vf5oVs3if9qhLKfzMuDAw"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "eyJuYW1lIjoiUm9vdCJ9",
+          "expect": {
+            "resultKind": "Applied",
+            "ancestryOnlyAbsent": true
+          }
+        },
+        {
+          "name": "duplicate-root-materialized-confirmed",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root",
+              "dataCid": "bafkreidsbu726vmdnwgaiwitbeylzjldwso3kj3ing4dnoccdcmv66thui",
+              "dataSize": 15,
+              "dateCreated": "2026-06-01T00:01:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkbjNjanlmZ25sbWN6dWRtaDcyZWN1Z2RweGlqZjZqM2Qyd21laTM1bml1NmoyeW0yM3ptIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWloZnh6ZHA0eGlwajRsNXd2cGU1cmgyNnJyZGt0YjVnd3NtZGg1ZXN5ZHB5dmFxcmJtZjZxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0ifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "dQQGly3EiViGZhinOT-lloalpqkyXAoM6MtIU7nrPx1f9LiVRtlBBUTx0_na9Zs_4vf5oVs3if9qhLKfzMuDAw"
+                  }
+                ]
+              }
+            }
+          },
+          "dataPresent": false,
+          "includeMaterializationConfirmation": true,
+          "expect": {
+            "result": {
+              "kind": "Duplicate",
+              "materialized": true
+            }
+          }
+        },
+        {
+          "name": "applied-folder",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root/folder",
+              "parentId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+              "dataCid": "bafkreihscpqtuu74osakxg6xsfxv26f5h5qeyd77h2jeyu3xy4wpc3fjiu",
+              "dataSize": 14,
+              "dateCreated": "2026-06-01T00:02:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:02:00.000000Z",
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm/bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkYnQ1d2NhazJ6ZHNuaW82b3JtdzNpeGRyZXNtdHZnNXJlN3FtdHVzdW43N2hkMzRlaTU0IiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlleWFrNGhmYzJkZXg0dndqM3ozaWtpM3Z5cWZmYXM3eHdra2l1eGVsb3RrZmdpYzdva295IiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0vYmFmeXJlaWRidDV3Y2FrMnpkc25pbzZvcm13M2l4ZHJlc210dmc1cmU3cW10dXN1bjc3aGQzNGVpNTQifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "wonn4MwhbWeXQArfHuOh2gIKVrMxeCDLOO9byMrVYnYRd_laCQpgYcrpOcWbIAK5ycnF0VWAPz-EE4Y_6dy6Dw"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "eyJuYW1lIjoiU3ViIn0",
+          "expect": {
+            "resultKind": "Applied"
+          }
+        },
+        {
+          "name": "incomplete-missing-initial-write",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root/folder/item",
+              "parentId": "bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54",
+              "dataCid": "bafkreihs4lfdbfda6kanhklthyioymswryqdynstzpime2q4nhf4aa75iy",
+              "dataSize": 7,
+              "dateCreated": "2026-06-01T00:03:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:04:00.000000Z",
+              "dataFormat": "text/plain"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm/bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54/bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlnNm5zYmE2a3l3YnRmaHEzeG5veGZucnZtbnZ1dGZrdHgzdnRpdWk0a2RtM3B4Y3B5MnphIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlkY2V4eHdkcWpsNWRraDNwcjJscnRhZGUybzd0YW9rcndyZWp2cW5tbGVteXY2Y3FvZXZxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0vYmFmeXJlaWRidDV3Y2FrMnpkc25pbzZvcm13M2l4ZHJlc210dmc1cmU3cW10dXN1bjc3aGQzNGVpNTQvYmFmeXJlaWc2bnNiYTZreXdidGZocTN4bm94Zm5ydm1udnV0Zmt0eDN2dGl1aTRrZG0zcHhjcHkyemEifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "hf5oHgbMaFpGNjnRs5RKyP-pKqh2dIOcnLbClHQ2WXhGT_OSEwvHHFj0YUTbM-O2hYQri8c73dVxwjjGP0lADQ"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "aXRlbS12Mg",
+          "expect": {
+            "result": {
+              "kind": "Incomplete",
+              "missing": [
+                {
+                  "type": "InitialWrite",
+                  "recordId": "bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+                  "module": "https://example.com/modules/tree"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "applied-item-initial",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root/folder/item",
+              "parentId": "bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54",
+              "dataCid": "bafkreib7pnls3yi5afsblttfovyzqvw34e63lwqbesrtjvxqq4be7r2t2y",
+              "dataSize": 7,
+              "dateCreated": "2026-06-01T00:03:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:03:00.000000Z",
+              "dataFormat": "text/plain"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm/bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54/bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlnNm5zYmE2a3l3YnRmaHEzeG5veGZucnZtbnZ1dGZrdHgzdnRpdWk0a2RtM3B4Y3B5MnphIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlkMnhicXB6bmQyNTVqaHp5YmNjYzd4aHQyeXRlYndvMjdiNWpwbGo0bWU3bTJvc3duNGRxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0vYmFmeXJlaWRidDV3Y2FrMnpkc25pbzZvcm13M2l4ZHJlc210dmc1cmU3cW10dXN1bjc3aGQzNGVpNTQvYmFmeXJlaWc2bnNiYTZreXdidGZocTN4bm94Zm5ydm1udnV0Zmt0eDN2dGl1aTRrZG0zcHhjcHkyemEifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "QKgbkvE_iU4D5OKdkjBmNLFJyqZADOxxjXXdQVtGncjdBkVfK3V5qFOG63c2YUsCPz8Cb3QkBNmrFvP6zsl1Ag"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "aXRlbS12MQ",
+          "expect": {
+            "resultKind": "Applied"
+          }
+        },
+        {
+          "name": "applied-item-update",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root/folder/item",
+              "parentId": "bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54",
+              "dataCid": "bafkreihs4lfdbfda6kanhklthyioymswryqdynstzpime2q4nhf4aa75iy",
+              "dataSize": 7,
+              "dateCreated": "2026-06-01T00:03:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:04:00.000000Z",
+              "dataFormat": "text/plain"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm/bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54/bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlnNm5zYmE2a3l3YnRmaHEzeG5veGZucnZtbnZ1dGZrdHgzdnRpdWk0a2RtM3B4Y3B5MnphIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlkY2V4eHdkcWpsNWRraDNwcjJscnRhZGUybzd0YW9rcndyZWp2cW5tbGVteXY2Y3FvZXZxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0vYmFmeXJlaWRidDV3Y2FrMnpkc25pbzZvcm13M2l4ZHJlc210dmc1cmU3cW10dXN1bjc3aGQzNGVpNTQvYmFmeXJlaWc2bnNiYTZreXdidGZocTN4bm94Zm5ydm1udnV0Zmt0eDN2dGl1aTRrZG0zcHhjcHkyemEifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "hf5oHgbMaFpGNjnRs5RKyP-pKqh2dIOcnLbClHQ2WXhGT_OSEwvHHFj0YUTbM-O2hYQri8c73dVxwjjGP0lADQ"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "aXRlbS12Mg",
+          "expect": {
+            "resultKind": "Applied"
+          }
+        },
+        {
+          "name": "superseded-initial-write-confirmed",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root/folder/item",
+              "parentId": "bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54",
+              "dataCid": "bafkreib7pnls3yi5afsblttfovyzqvw34e63lwqbesrtjvxqq4be7r2t2y",
+              "dataSize": 7,
+              "dateCreated": "2026-06-01T00:03:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:03:00.000000Z",
+              "dataFormat": "text/plain"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm/bafyreidbt5wcak2zdsnio6ormw3ixdresmtvg5re7qmtusun77hd34ei54/bafyreig6nsba6kywbtfhq3xnoxfnrvmnvutfktx3vtiui4kdm3pxcpy2za",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlnNm5zYmE2a3l3YnRmaHEzeG5veGZucnZtbnZ1dGZrdHgzdnRpdWk0a2RtM3B4Y3B5MnphIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlkMnhicXB6bmQyNTVqaHp5YmNjYzd4aHQyeXRlYndvMjdiNWpwbGo0bWU3bTJvc3duNGRxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0vYmFmeXJlaWRidDV3Y2FrMnpkc25pbzZvcm13M2l4ZHJlc210dmc1cmU3cW10dXN1bjc3aGQzNGVpNTQvYmFmeXJlaWc2bnNiYTZreXdidGZocTN4bm94Zm5ydm1udnV0Zmt0eDN2dGl1aTRrZG0zcHhjcHkyemEifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "QKgbkvE_iU4D5OKdkjBmNLFJyqZADOxxjXXdQVtGncjdBkVfK3V5qFOG63c2YUsCPz8Cb3QkBNmrFvP6zsl1Ag"
+                  }
+                ]
+              }
+            }
+          },
+          "dataPresent": false,
+          "includeMaterializationConfirmation": true,
+          "expect": {
+            "result": {
+              "kind": "Superseded",
+              "currentWriteMaterialized": true
+            }
+          }
+        },
+        {
+          "name": "invalid-malformed-message",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write"
+            }
+          },
+          "expect": {
+            "resultKind": "Invalid"
+          }
+        }
+      ]
+    },
+    {
+      "id": "admission-inactive-tenant",
+      "description": "When TenantGate reports the tenant inactive, applyReplicatedMessage returns Deferred with reason \"tenant-inactive\".",
+      "tenant": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6Ii1nLThSZkhZMjRfUk8zc01MQUFNdFlNeUxXdFJqT0tSbWJtRmNtTmREV00iLCJraWQiOiJMS3BzMVp6V09QektCRnAxOUpIWWs1ZUp3VV9BOHJmazk3ODBVNFFGMWRzIn0",
+      "tenantInactive": true,
+      "steps": [
+        {
+          "name": "deferred-tenant-inactive",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Modules",
+              "method": "Configure",
+              "messageTimestamp": "2026-06-01T00:00:00.000000Z",
+              "definition": {
+                "module": "https://example.com/modules/tree",
+                "published": true,
+                "types": {
+                  "root": {
+                    "dataFormats": [
+                      "application/json"
+                    ]
+                  },
+                  "folder": {
+                    "dataFormats": [
+                      "application/json"
+                    ]
+                  },
+                  "item": {
+                    "dataFormats": [
+                      "text/plain"
+                    ]
+                  }
+                },
+                "structure": {
+                  "root": {
+                    "folder": {
+                      "item": {}
+                    }
+                  }
+                }
+              }
+            },
+            "authorization": {
+              "signature": {
+                "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWJ6YjR1cXlic2I2ZzVkcm9sdjd3NG94cWpxNXh1N2xpcm1ldTd3cWhzNnh1bGF0NnRmY2UifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "E4XA3Gq6D71_6rmxIXr-ICRSB7hlDUlPg81d_vDnVGe2PL0OjT1rqX1CMKT1xxp-zQZd3nkRH5dMPtNma-kwBw"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "result": {
+              "kind": "Deferred",
+              "reason": "tenant-inactive"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

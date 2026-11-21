@@ -1,0 +1,416 @@
+{
+  "suite": "dwn-sync-spec/fingerprints",
+  "spec": "https://dwn-sync-spec.pages.dev#replication-fingerprints",
+  "description": "SHA-256(UTF-8(messageCid)) XOR fingerprint math, self-inverse removal, domain membership (global, module:, perm:, enc:), and omission rules on built-in and non-whole-domain filters.",
+  "emptySetFingerprintHex": "0000000000000000000000000000000000000000000000000000000000000000",
+  "xorMath": {
+    "contributions": [
+      {
+        "messageCid": "bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256Hex": "e7d16a4881507e183b68115f988983a6552deacb0215c9e4526df74accc695fd",
+        "cumulativeXorHex": "e7d16a4881507e183b68115f988983a6552deacb0215c9e4526df74accc695fd"
+      },
+      {
+        "messageCid": "bafyreibbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sha256Hex": "c5caa7f34bfdfa3dbcdd21fa93b9df8d2849f7515e7caab1e991094141a3135a",
+        "cumulativeXorHex": "221bcdbbcaad842587b530a50b305c2b7d641d9a5c696355bbfcfe0b8d6586a7"
+      },
+      {
+        "messageCid": "bafyreicccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "sha256Hex": "99a68ce081dc101a996b2ee7fac498f58448fafe00a7619f26301282fa93e54b",
+        "cumulativeXorHex": "bbbd415b4b71943f1ede1e42f1f4c4def92ce7645cce02ca9dccec8977f663ec"
+      }
+    ],
+    "afterRemovingSecondCidHex": "7e77e6a8008c6e02a2033fb8624d1b53d165103502b2a87b745de5c8365570b6"
+  },
+  "scenario": {
+    "id": "live-domain-fingerprints",
+    "description": "Live DWN MessagesQuery fingerprints across global, single-module (including tagged grant), multi-module set, built-in module (omitted), and narrowed filter (omitted).",
+    "tenant": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6Ii1nLThSZkhZMjRfUk8zc01MQUFNdFlNeUxXdFJqT0tSbWJtRmNtTmREV00iLCJraWQiOiJMS3BzMVp6V09QektCRnAxOUpIWWs1ZUp3VV9BOHJmazk3ODBVNFFGMWRzIn0",
+    "steps": [
+      {
+        "name": "empty-global-fingerprint",
+        "operation": "processMessage",
+        "message": {
+          "descriptor": {
+            "interface": "Messages",
+            "method": "Query",
+            "filters": [],
+            "messageTimestamp": "2026-06-01T00:00:00.000000Z"
+          },
+          "authorization": {
+            "signature": {
+              "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWZ4dHJlaXNnZHhiY2ltcHN2MzJmcnJ1bnhvajU1bjZ3ZXZjd3pocnRjcmVtZGdoeTR2ZGUifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "kV75i5uOHWVR2PjFHEQnHOmEh6jguhGvU20fw15tN71QiToERsuCcNDfp4m2cPb_CVhW_3tpGD5wKquef704AA"
+                }
+              ]
+            }
+          }
+        },
+        "expect": {
+          "status": {
+            "code": 200
+          },
+          "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      {
+        "name": "install-notes",
+        "operation": "processMessage",
+        "message": {
+          "descriptor": {
+            "interface": "Modules",
+            "method": "Configure",
+            "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+            "definition": {
+              "module": "https://example.com/modules/notes",
+              "published": true,
+              "types": {
+                "note": {
+                  "dataFormats": [
+                    "text/plain"
+                  ]
+                }
+              },
+              "structure": {
+                "note": {}
+              }
+            }
+          },
+          "authorization": {
+            "signature": {
+              "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWNteWRqbnRjbmlocXJ0YWFqMmdiaWczbWg2d3ZpaWV1dXRwdjd1Z3VnYmlrb3RrY2NycHEifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "UZ3Xq_LENyo_lIqNKiiLqX14jzHfB4q7LFmfgiW9avdh7NZQJ6NZLnsexCy3Cuj97FZPyx8cXxS_cgJdiEFwBQ"
+                }
+              ]
+            }
+          }
+        },
+        "messageCid": "bafyreihdpaulqxybhqownpucxbej2co6hkdioe7lv2vucg5nefifu7p6le",
+        "domains": [
+          "",
+          "module:https://example.com/modules/notes"
+        ],
+        "expect": {
+          "status": {
+            "code": 202
+          }
+        }
+      },
+      {
+        "name": "install-tasks",
+        "operation": "processMessage",
+        "message": {
+          "descriptor": {
+            "interface": "Modules",
+            "method": "Configure",
+            "messageTimestamp": "2026-06-01T00:01:10.000000Z",
+            "definition": {
+              "module": "https://example.com/modules/tasks",
+              "published": true,
+              "types": {
+                "task": {
+                  "dataFormats": [
+                    "text/plain"
+                  ]
+                }
+              },
+              "structure": {
+                "task": {}
+              }
+            }
+          },
+          "authorization": {
+            "signature": {
+              "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWdrdWphdDY0Y2plandoYW9zbWpheWd6ZXFpenZ3MnNibXRrN3BpenczNHJyamJtZmZnNnUifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "7W72FrCjO0M2DnicCIEePxHc-LnTmgWCjpu-qpT6zGCCcXobfGQhly764mOB0pEW_7fu6CS1qYdDXb40BU-8Bw"
+                }
+              ]
+            }
+          }
+        },
+        "messageCid": "bafyreicpctzuafzzgvvldgcw6jknbzs465uc7koqzaoefrus447wev7tge",
+        "domains": [
+          "",
+          "module:https://example.com/modules/tasks"
+        ],
+        "expect": {
+          "status": {
+            "code": 202
+          }
+        }
+      },
+      {
+        "name": "write-note",
+        "operation": "processMessage",
+        "message": {
+          "recordId": "bafyreihvd6gi5c6vjjiv4rnhorkwcvknpnwzsked3ewzyutho2wnlifcta",
+          "descriptor": {
+            "interface": "Records",
+            "method": "Write",
+            "module": "https://example.com/modules/notes",
+            "modulePath": "note",
+            "dataCid": "bafkreihkka6yslzu6auya6nxtuq2k7sk3xj63z6q6lt5mcchh56qfd55si",
+            "dataSize": 6,
+            "dateCreated": "2026-06-01T00:02:00.000000Z",
+            "messageTimestamp": "2026-06-01T00:02:00.000000Z",
+            "dataFormat": "text/plain"
+          },
+          "contextId": "bafyreihvd6gi5c6vjjiv4rnhorkwcvknpnwzsked3ewzyutho2wnlifcta",
+          "authorization": {
+            "signature": {
+              "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlodmQ2Z2k1YzZ2amppdjRybmhvcmt3Y3ZrbnBud3pza2VkM2V3enl1dGhvMndubGlmY3RhIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlma203NmJ0amd5bHZzeHkyeGZld3c0eG1xanFyNGxjNmNoeHp4NXdteHN1MmM0dGx5eWFtIiwiY29udGV4dElkIjoiYmFmeXJlaWh2ZDZnaTVjNnZqaml2NHJuaG9ya3djdmtucG53enNrZWQzZXd6eXV0aG8yd25saWZjdGEifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "eQzcKPFo4bLCuPhhS8pHrLu-PNVM_aK-pLdWK_cGLTZSOhtjDFRiaRLvBHHM3Fnd2II338qMjBUb25NC0T-fCg"
+                }
+              ]
+            }
+          }
+        },
+        "dataBase64Url": "bm90ZS0x",
+        "messageCid": "bafyreiays2puxzaamwya53xfnzl4tauwtndfa3seh3brizeaybctqvecxu",
+        "domains": [
+          "",
+          "module:https://example.com/modules/notes"
+        ],
+        "expect": {
+          "status": {
+            "code": 202
+          }
+        }
+      },
+      {
+        "name": "write-notes-grant",
+        "operation": "processMessage",
+        "message": {
+          "recordId": "bafyreiafafbn5lmm5hfr6yazn5vthzbcc7tat3w3jxrgtbae7wc2xhoxtm",
+          "descriptor": {
+            "interface": "Records",
+            "method": "Write",
+            "module": "https://identity.foundation/dwn/permissions",
+            "modulePath": "grant",
+            "recipient": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkE2enEtNjUwaFhFakxaVUtOSUx6Zzk3Ukg5N3RWWXYzcHRnMW1kdGJUTE0iLCJraWQiOiI2WDM4bnMtSUJaOERPNUc0YUJ1cXFPM19pVk1odHV4cEJNVzN3ZmZTUXRjIn0",
+            "tags": {
+              "module": "https://example.com/modules/notes"
+            },
+            "dataCid": "bafkreietklgolj6qc7pnfbbwkzfbjanxomhhj6zt6yhfwasixihgdbyfki",
+            "dataSize": 138,
+            "dateCreated": "2026-06-01T00:03:00.000000Z",
+            "messageTimestamp": "2026-06-01T00:03:00.000000Z",
+            "dataFormat": "application/json"
+          },
+          "contextId": "bafyreiafafbn5lmm5hfr6yazn5vthzbcc7tat3w3jxrgtbae7wc2xhoxtm",
+          "authorization": {
+            "signature": {
+              "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlhZmFmYm41bG1tNWhmcjZ5YXpuNXZ0aHpiY2M3dGF0M3czanhyZ3RiYWU3d2MyeGhveHRtIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlkajdsenhudWdmYmxkeDc1dzR5dnhuNjZkamZ3cmN3M2M2aTRjc2llM25lNGllb2Fqb2ppIiwiY29udGV4dElkIjoiYmFmeXJlaWFmYWZibjVsbW01aGZyNnlhem41dnRoemJjYzd0YXQzdzNqeHJndGJhZTd3YzJ4aG94dG0ifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "9mtHlv58JfD4_3numDvtopPixfrIuAJCA25VjdwSJxaOxb0IYtrXyuxKJmBmLVx_r998Nvc8x7ATAUZQt87uAg"
+                }
+              ]
+            }
+          }
+        },
+        "dataBase64Url": "eyJkYXRlRXhwaXJlcyI6IjIwMjYtMDYtMDJUMDA6MDA6MDAuMDAwMDAwWiIsInNjb3BlIjp7ImludGVyZmFjZSI6IlJlY29yZHMiLCJtZXRob2QiOiJSZWFkIiwibW9kdWxlIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS9tb2R1bGVzL25vdGVzIn19",
+        "messageCid": "bafyreidxhw7hwzz7ey435twpzmcqevz3jo2qb7a2eqghaj6j4vr2ybohja",
+        "domains": [
+          "",
+          "module:https://identity.foundation/dwn/permissions",
+          "perm:https://example.com/modules/notes"
+        ],
+        "expect": {
+          "status": {
+            "code": 202
+          }
+        }
+      },
+      {
+        "name": "query-global-fingerprint",
+        "operation": "processMessage",
+        "message": {
+          "descriptor": {
+            "interface": "Messages",
+            "method": "Query",
+            "filters": [],
+            "messageTimestamp": "2026-06-01T00:04:00.000000Z",
+            "limit": 1,
+            "cidsOnly": true
+          },
+          "authorization": {
+            "signature": {
+              "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWNtMnR6Ymt1cHI2bXdwYTczamx4Nng0M2cyZnBmeHp1N2hlbWFnenQyYWkyaHZpemt3N2UifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "QJ0fKa2As-cfWNuSkxrv3_9UH0K6ymRJCX6lOKbJHlNkAb5xkABbWYIHQEmclAbL_RuC0ngZUgAdPA0iZw82Cw"
+                }
+              ]
+            }
+          }
+        },
+        "expect": {
+          "status": {
+            "code": 200
+          },
+          "fingerprint": "c1e2288ded91a34d5f132e492e73781c5e5a9994de12606613c17bb9a13e9c69"
+        }
+      },
+      {
+        "name": "query-notes-module-fingerprint",
+        "operation": "processMessage",
+        "message": {
+          "descriptor": {
+            "interface": "Messages",
+            "method": "Query",
+            "filters": [
+              {
+                "module": "https://example.com/modules/notes"
+              }
+            ],
+            "messageTimestamp": "2026-06-01T00:04:05.000000Z",
+            "limit": 1,
+            "cidsOnly": true
+          },
+          "authorization": {
+            "signature": {
+              "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWZkYmxhdWgzejJpa2p4aXR0NGs1bDM2ZnN6dG96a2J2MmpiYnF2bjRxYm0yeXh1dWl3NnUifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "i3fhJd-TvuycQYdX86gjnewDWxaEzsc7Jq1Ocu7ly_UEQUX94DHbOX8FSunKhheW2xo3vZ1f8-n2ZtPUsoq8BQ"
+                }
+              ]
+            }
+          }
+        },
+        "expect": {
+          "status": {
+            "code": 200
+          },
+          "fingerprint": "15e5396bd9042060149d9e4d2463774944655f645a6bee7e5f1a8c15fba7c352"
+        }
+      },
+      {
+        "name": "query-multi-module-fingerprint",
+        "operation": "processMessage",
+        "message": {
+          "descriptor": {
+            "interface": "Messages",
+            "method": "Query",
+            "filters": [
+              {
+                "module": "https://example.com/modules/notes"
+              },
+              {
+                "module": "https://example.com/modules/tasks"
+              }
+            ],
+            "messageTimestamp": "2026-06-01T00:04:10.000000Z",
+            "limit": 1,
+            "cidsOnly": true
+          },
+          "authorization": {
+            "signature": {
+              "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWJkbnA0dHVpNXNmdXhtaHV6anYydTZldnQ3bnAzeDZmNDQ0d2QyN2ZyNXlnNzNqN2IzZWkifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "DAQmEDxaWc4pv_UAHNX2xQaYtpkdxXrnmIcDPPoLzUTdE98KTh8BeC_wxY1Bi0LgQgY_vZjw1hRSVKjDSDA5Ag"
+                }
+              ]
+            }
+          }
+        },
+        "expect": {
+          "status": {
+            "code": 200
+          },
+          "fingerprint": "c1e2288ded91a34d5f132e492e73781c5e5a9994de12606613c17bb9a13e9c69"
+        }
+      },
+      {
+        "name": "query-builtin-module-omits-fingerprint",
+        "operation": "processMessage",
+        "message": {
+          "descriptor": {
+            "interface": "Messages",
+            "method": "Query",
+            "filters": [
+              {
+                "module": "https://identity.foundation/dwn/permissions"
+              }
+            ],
+            "messageTimestamp": "2026-06-01T00:04:15.000000Z",
+            "limit": 1,
+            "cidsOnly": true
+          },
+          "authorization": {
+            "signature": {
+              "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWRhZXFhZHo0NGg1YmdrYzV0bjcyYWI1aGQ2dTV3bml2cm9idHpwaGVzdWd4Y3Bua2ZxdHEifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "p39XkZWgnzhT4kDm1R-ojWMYi_MHz4H90J0Ab1mEjbe-s71DsEFUMF29E8xVJa8f_QOM-33EkShSYYOvgyPiBw"
+                }
+              ]
+            }
+          }
+        },
+        "expect": {
+          "status": {
+            "code": 200
+          },
+          "hasFingerprint": false
+        }
+      },
+      {
+        "name": "query-narrow-filter-omits-fingerprint",
+        "operation": "processMessage",
+        "message": {
+          "descriptor": {
+            "interface": "Messages",
+            "method": "Query",
+            "filters": [
+              {
+                "module": "https://example.com/modules/notes",
+                "modulePath": "note"
+              }
+            ],
+            "messageTimestamp": "2026-06-01T00:04:20.000000Z",
+            "limit": 1,
+            "cidsOnly": true
+          },
+          "authorization": {
+            "signature": {
+              "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWhydmZ4ZTdueTdsdm93eXNldHFzM2xvamFpaXpqN3loZWRhaHg1bmNtZHNkcmJnMm0zY3UifQ",
+              "signatures": [
+                {
+                  "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                  "signature": "dfuJ6wY8ELRmD8pKrzb4Ywii4P5kM_ySfUhjQmRpAwqycdaoDBudNwWC9Hy1nVCWLsiRsoyQ-wU-jNBDOXwxCw"
+                }
+              ]
+            }
+          }
+        },
+        "expect": {
+          "status": {
+            "code": 200
+          },
+          "hasFingerprint": false
+        }
+      }
+    ]
+  }
+}

@@ -740,6 +740,12 @@ A link is **stopped**, and needs intervention, when:
 4. **Role links are pinned.** A context link is bound to the exact endpoint and role record that were accepted, checks `roleRecordId` on every reply, and never pushes.
 5. **Bounds.** Pages are bounded (100 entries by default), closures are bounded (128 rounds), and support bundles are bounded (64 module configurations, 16 audience records), so that a misbehaving peer cannot make a client or node do unbounded work for one message.
 
+## Conformance Test Vectors
+
+Deterministic JSON test vectors for replication fingerprints, replicated
+admission (`applyReplicatedMessage`), and `RecordsRead` replication support
+live in [`test-vectors/`](https://github.com/enboxorg/dwn-sync-spec/tree/main/test-vectors).
+
 ## References
 
 ### Normative References

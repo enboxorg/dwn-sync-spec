@@ -1,7 +1,7 @@
 {
   "suite": "dwn-sync-spec/replicated-admission",
   "spec": "https://dwn-sync-spec.pages.dev#replicated-message-admission",
-  "description": "Live applyReplicatedMessage conformance scenarios covering Applied, ancestryOnly completion, Duplicate (+ materialized), Superseded (+ currentWriteMaterialized), Incomplete (Module, Ancestor+Parent chain, InitialWrite), Deferred (tenant-inactive), and Invalid.",
+  "description": "Live applyReplicatedMessage conformance scenarios covering Applied, ancestryOnly completion (including two-node disconnect, feed position move, cursor replay, fingerprint preservation, and post-completion read), Duplicate (+ materialized), Superseded (+ currentWriteMaterialized), Incomplete (Module, Ancestor+Parent chain, InitialWrite, Permissions revocation Grant), Deferred (tenant-inactive), and Invalid.",
   "scenarios": [
     {
       "id": "admission-lifecycle-and-dependencies",
@@ -524,6 +524,659 @@
               "kind": "Deferred",
               "reason": "tenant-inactive"
             }
+          }
+        }
+      ]
+    },
+    {
+      "id": "admission-revocation-missing-grant",
+      "description": "A Permissions revocation write arriving while its parent grant is stored only as dataless ancestry returns Incomplete with a Grant dependency for descriptor.parentId, then applies cleanly once the grant is completed.",
+      "tenant": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6Ii1nLThSZkhZMjRfUk8zc01MQUFNdFlNeUxXdFJqT0tSbWJtRmNtTmREV00iLCJraWQiOiJMS3BzMVp6V09QektCRnAxOUpIWWs1ZUp3VV9BOHJmazk3ODBVNFFGMWRzIn0",
+      "steps": [
+        {
+          "name": "applied-grant-ancestry-only",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreiemn3yrirjqfwys72d2g6seyuevl2stxcxtqqfuwudyh62cdvkxee",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://identity.foundation/dwn/permissions",
+              "modulePath": "grant",
+              "recipient": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkE2enEtNjUwaFhFakxaVUtOSUx6Zzk3Ukg5N3RWWXYzcHRnMW1kdGJUTE0iLCJraWQiOiI2WDM4bnMtSUJaOERPNUc0YUJ1cXFPM19pVk1odHV4cEJNVzN3ZmZTUXRjIn0",
+              "tags": {
+                "module": "https://example.com/modules/notes"
+              },
+              "dateCreated": "2026-06-01T00:01:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+              "dataCid": "bafkreietklgolj6qc7pnfbbwkzfbjanxomhhj6zt6yhfwasixihgdbyfki",
+              "dataSize": 138,
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreiemn3yrirjqfwys72d2g6seyuevl2stxcxtqqfuwudyh62cdvkxee",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWllbW4zeXJpcmpxZnd5czcyZDJnNnNleXVldmwyc3R4Y3h0cXFmdXd1ZHloNjJjZHZreGVlIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlmbWdwZ2tibXJkbmc3bmtrcXpjYTU0aXN2em5vbnJuMmt6emIyaWpsbnFlbGhtM3RobGthIiwiY29udGV4dElkIjoiYmFmeXJlaWVtbjN5cmlyanFmd3lzNzJkMmc2c2V5dWV2bDJzdHhjeHRxcWZ1d3VkeWg2MmNkdmt4ZWUifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "Hv3r0E7kuv1eBediwunfF-O1Tf4-pcaMmjRQMPudzXOEjfe_L3BP3TeIMWRVP5rys8zZFbbdIJSgm0qUbBEeCg"
+                  }
+                ]
+              }
+            }
+          },
+          "dataPresent": false,
+          "expect": {
+            "resultKind": "Applied",
+            "ancestryOnly": true
+          }
+        },
+        {
+          "name": "incomplete-revocation-missing-grant",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidvlh6zyr6w6woh7m67j4xsq2j5twpzdbf6l5vm7j3wvnogmyol4e",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://identity.foundation/dwn/permissions",
+              "modulePath": "grant/revocation",
+              "recipient": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkE2enEtNjUwaFhFakxaVUtOSUx6Zzk3Ukg5N3RWWXYzcHRnMW1kdGJUTE0iLCJraWQiOiI2WDM4bnMtSUJaOERPNUc0YUJ1cXFPM19pVk1odHV4cEJNVzN3ZmZTUXRjIn0",
+              "tags": {
+                "module": "https://example.com/modules/notes"
+              },
+              "dateCreated": "2026-06-01T00:02:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:02:00.000000Z",
+              "parentId": "bafyreiemn3yrirjqfwys72d2g6seyuevl2stxcxtqqfuwudyh62cdvkxee",
+              "dataCid": "bafkreicecnx2gvntm6fbcrvnc336qze6st5u7qq7457igegamd3bzkx7ri",
+              "dataSize": 2,
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreiemn3yrirjqfwys72d2g6seyuevl2stxcxtqqfuwudyh62cdvkxee/bafyreidvlh6zyr6w6woh7m67j4xsq2j5twpzdbf6l5vm7j3wvnogmyol4e",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkdmxoNnp5cjZ3NndvaDdtNjdqNHhzcTJqNXR3cHpkYmY2bDV2bTdqM3d2bm9nbXlvbDRlIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlndWtyMmhqN296NHdrYm81cm1hbnBnbTZwcmR3Nzd5cnB6d3FwNHV4M2dpMnFld3pjY2I0IiwiY29udGV4dElkIjoiYmFmeXJlaWVtbjN5cmlyanFmd3lzNzJkMmc2c2V5dWV2bDJzdHhjeHRxcWZ1d3VkeWg2MmNkdmt4ZWUvYmFmeXJlaWR2bGg2enlyNnc2d29oN202N2o0eHNxMmo1dHdwemRiZjZsNXZtN2ozd3Zub2dteW9sNGUifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "VON-14ugjae_eEKzZyNQFfk2y0RzCK1N0H_-vlMzQ0h6ZJLK3DnfND0tTNXuHV2AEszapsXT7izQqIQ1bVFPBg"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "e30",
+          "expect": {
+            "result": {
+              "kind": "Incomplete",
+              "missing": [
+                {
+                  "type": "Grant",
+                  "permissionGrantId": "bafyreiemn3yrirjqfwys72d2g6seyuevl2stxcxtqqfuwudyh62cdvkxee"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "complete-grant-with-data",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreiemn3yrirjqfwys72d2g6seyuevl2stxcxtqqfuwudyh62cdvkxee",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://identity.foundation/dwn/permissions",
+              "modulePath": "grant",
+              "recipient": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkE2enEtNjUwaFhFakxaVUtOSUx6Zzk3Ukg5N3RWWXYzcHRnMW1kdGJUTE0iLCJraWQiOiI2WDM4bnMtSUJaOERPNUc0YUJ1cXFPM19pVk1odHV4cEJNVzN3ZmZTUXRjIn0",
+              "tags": {
+                "module": "https://example.com/modules/notes"
+              },
+              "dateCreated": "2026-06-01T00:01:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+              "dataCid": "bafkreietklgolj6qc7pnfbbwkzfbjanxomhhj6zt6yhfwasixihgdbyfki",
+              "dataSize": 138,
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreiemn3yrirjqfwys72d2g6seyuevl2stxcxtqqfuwudyh62cdvkxee",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWllbW4zeXJpcmpxZnd5czcyZDJnNnNleXVldmwyc3R4Y3h0cXFmdXd1ZHloNjJjZHZreGVlIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlmbWdwZ2tibXJkbmc3bmtrcXpjYTU0aXN2em5vbnJuMmt6emIyaWpsbnFlbGhtM3RobGthIiwiY29udGV4dElkIjoiYmFmeXJlaWVtbjN5cmlyanFmd3lzNzJkMmc2c2V5dWV2bDJzdHhjeHRxcWZ1d3VkeWg2MmNkdmt4ZWUifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "Hv3r0E7kuv1eBediwunfF-O1Tf4-pcaMmjRQMPudzXOEjfe_L3BP3TeIMWRVP5rys8zZFbbdIJSgm0qUbBEeCg"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "eyJkYXRlRXhwaXJlcyI6IjIwMjYtMDYtMDJUMDA6MDA6MDAuMDAwMDAwWiIsInNjb3BlIjp7ImludGVyZmFjZSI6IlJlY29yZHMiLCJtZXRob2QiOiJSZWFkIiwibW9kdWxlIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS9tb2R1bGVzL25vdGVzIn19",
+          "expect": {
+            "resultKind": "Applied",
+            "ancestryOnlyAbsent": true
+          }
+        },
+        {
+          "name": "applied-revocation-after-grant",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidvlh6zyr6w6woh7m67j4xsq2j5twpzdbf6l5vm7j3wvnogmyol4e",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://identity.foundation/dwn/permissions",
+              "modulePath": "grant/revocation",
+              "recipient": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IkE2enEtNjUwaFhFakxaVUtOSUx6Zzk3Ukg5N3RWWXYzcHRnMW1kdGJUTE0iLCJraWQiOiI2WDM4bnMtSUJaOERPNUc0YUJ1cXFPM19pVk1odHV4cEJNVzN3ZmZTUXRjIn0",
+              "tags": {
+                "module": "https://example.com/modules/notes"
+              },
+              "dateCreated": "2026-06-01T00:02:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:02:00.000000Z",
+              "parentId": "bafyreiemn3yrirjqfwys72d2g6seyuevl2stxcxtqqfuwudyh62cdvkxee",
+              "dataCid": "bafkreicecnx2gvntm6fbcrvnc336qze6st5u7qq7457igegamd3bzkx7ri",
+              "dataSize": 2,
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreiemn3yrirjqfwys72d2g6seyuevl2stxcxtqqfuwudyh62cdvkxee/bafyreidvlh6zyr6w6woh7m67j4xsq2j5twpzdbf6l5vm7j3wvnogmyol4e",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkdmxoNnp5cjZ3NndvaDdtNjdqNHhzcTJqNXR3cHpkYmY2bDV2bTdqM3d2bm9nbXlvbDRlIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWlndWtyMmhqN296NHdrYm81cm1hbnBnbTZwcmR3Nzd5cnB6d3FwNHV4M2dpMnFld3pjY2I0IiwiY29udGV4dElkIjoiYmFmeXJlaWVtbjN5cmlyanFmd3lzNzJkMmc2c2V5dWV2bDJzdHhjeHRxcWZ1d3VkeWg2MmNkdmt4ZWUvYmFmeXJlaWR2bGg2enlyNnc2d29oN202N2o0eHNxMmo1dHdwemRiZjZsNXZtN2ozd3Zub2dteW9sNGUifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "VON-14ugjae_eEKzZyNQFfk2y0RzCK1N0H_-vlMzQ0h6ZJLK3DnfND0tTNXuHV2AEszapsXT7izQqIQ1bVFPBg"
+                  }
+                ]
+              }
+            }
+          },
+          "dataBase64Url": "e30",
+          "expect": {
+            "resultKind": "Applied"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ancestry-completion-across-disconnect",
+      "description": "Two nodes share an ancestry-only initial RecordsWrite and identical fingerprints. While disconnected, nodeA completes the write (moving its feed position without duplicating the entry or changing its CID or fingerprint). On reconnect, fingerprints still match, so nodeB replays from its pre-completion cursor on nodeA, completes the local write, and reads the record.",
+      "tenant": "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6Ii1nLThSZkhZMjRfUk8zc01MQUFNdFlNeUxXdFJqT0tSbWJtRmNtTmREV00iLCJraWQiOiJMS3BzMVp6V09QektCRnAxOUpIWWs1ZUp3VV9BOHJmazk3ODBVNFFGMWRzIn0",
+      "nodes": [
+        "nodeA",
+        "nodeB"
+      ],
+      "steps": [
+        {
+          "name": "nodeA-apply-module-configure",
+          "node": "nodeA",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Modules",
+              "method": "Configure",
+              "messageTimestamp": "2026-06-01T00:00:00.000000Z",
+              "definition": {
+                "module": "https://example.com/modules/tree",
+                "published": true,
+                "types": {
+                  "root": {
+                    "dataFormats": [
+                      "application/json"
+                    ]
+                  },
+                  "folder": {
+                    "dataFormats": [
+                      "application/json"
+                    ]
+                  },
+                  "item": {
+                    "dataFormats": [
+                      "text/plain"
+                    ]
+                  }
+                },
+                "structure": {
+                  "root": {
+                    "folder": {
+                      "item": {}
+                    }
+                  }
+                }
+              }
+            },
+            "authorization": {
+              "signature": {
+                "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWJ6YjR1cXlic2I2ZzVkcm9sdjd3NG94cWpxNXh1N2xpcm1ldTd3cWhzNnh1bGF0NnRmY2UifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "E4XA3Gq6D71_6rmxIXr-ICRSB7hlDUlPg81d_vDnVGe2PL0OjT1rqX1CMKT1xxp-zQZd3nkRH5dMPtNma-kwBw"
+                  }
+                ]
+              }
+            }
+          },
+          "messageCid": "bafyreibuzhmfjnrmiciycvfuehuzwi6nhx7gajyuziljdk575ovn4up3vi",
+          "expect": {
+            "resultKind": "Applied"
+          }
+        },
+        {
+          "name": "nodeB-apply-module-configure",
+          "node": "nodeB",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Modules",
+              "method": "Configure",
+              "messageTimestamp": "2026-06-01T00:00:00.000000Z",
+              "definition": {
+                "module": "https://example.com/modules/tree",
+                "published": true,
+                "types": {
+                  "root": {
+                    "dataFormats": [
+                      "application/json"
+                    ]
+                  },
+                  "folder": {
+                    "dataFormats": [
+                      "application/json"
+                    ]
+                  },
+                  "item": {
+                    "dataFormats": [
+                      "text/plain"
+                    ]
+                  }
+                },
+                "structure": {
+                  "root": {
+                    "folder": {
+                      "item": {}
+                    }
+                  }
+                }
+              }
+            },
+            "authorization": {
+              "signature": {
+                "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWJ6YjR1cXlic2I2ZzVkcm9sdjd3NG94cWpxNXh1N2xpcm1ldTd3cWhzNnh1bGF0NnRmY2UifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "E4XA3Gq6D71_6rmxIXr-ICRSB7hlDUlPg81d_vDnVGe2PL0OjT1rqX1CMKT1xxp-zQZd3nkRH5dMPtNma-kwBw"
+                  }
+                ]
+              }
+            }
+          },
+          "messageCid": "bafyreibuzhmfjnrmiciycvfuehuzwi6nhx7gajyuziljdk575ovn4up3vi",
+          "expect": {
+            "resultKind": "Applied"
+          }
+        },
+        {
+          "name": "nodeA-apply-root-ancestry-only",
+          "node": "nodeA",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root",
+              "dataCid": "bafkreidsbu726vmdnwgaiwitbeylzjldwso3kj3ing4dnoccdcmv66thui",
+              "dataSize": 15,
+              "dateCreated": "2026-06-01T00:01:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkbjNjanlmZ25sbWN6dWRtaDcyZWN1Z2RweGlqZjZqM2Qyd21laTM1bml1NmoyeW0yM3ptIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWloZnh6ZHA0eGlwajRsNXd2cGU1cmgyNnJyZGt0YjVnd3NtZGg1ZXN5ZHB5dmFxcmJtZjZxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0ifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "dQQGly3EiViGZhinOT-lloalpqkyXAoM6MtIU7nrPx1f9LiVRtlBBUTx0_na9Zs_4vf5oVs3if9qhLKfzMuDAw"
+                  }
+                ]
+              }
+            }
+          },
+          "messageCid": "bafyreihm2qpgtr6yli7ccbkwqziezgfcia4jb5tir7g3c4xteennopl3jm",
+          "dataPresent": false,
+          "capturePositionAs": "nodeAAncestryPos",
+          "expect": {
+            "resultKind": "Applied",
+            "ancestryOnly": true
+          }
+        },
+        {
+          "name": "nodeB-apply-root-ancestry-only",
+          "node": "nodeB",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root",
+              "dataCid": "bafkreidsbu726vmdnwgaiwitbeylzjldwso3kj3ing4dnoccdcmv66thui",
+              "dataSize": 15,
+              "dateCreated": "2026-06-01T00:01:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkbjNjanlmZ25sbWN6dWRtaDcyZWN1Z2RweGlqZjZqM2Qyd21laTM1bml1NmoyeW0yM3ptIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWloZnh6ZHA0eGlwajRsNXd2cGU1cmgyNnJyZGt0YjVnd3NtZGg1ZXN5ZHB5dmFxcmJtZjZxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0ifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "dQQGly3EiViGZhinOT-lloalpqkyXAoM6MtIU7nrPx1f9LiVRtlBBUTx0_na9Zs_4vf5oVs3if9qhLKfzMuDAw"
+                  }
+                ]
+              }
+            }
+          },
+          "messageCid": "bafyreihm2qpgtr6yli7ccbkwqziezgfcia4jb5tir7g3c4xteennopl3jm",
+          "dataPresent": false,
+          "expect": {
+            "resultKind": "Applied",
+            "ancestryOnly": true
+          }
+        },
+        {
+          "name": "nodeA-query-before-completion",
+          "node": "nodeA",
+          "operation": "processMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Messages",
+              "method": "Query",
+              "filters": [],
+              "messageTimestamp": "2026-06-01T00:01:30.000000Z"
+            },
+            "authorization": {
+              "signature": {
+                "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWJkZnB1cndwdGlrcG1jbGZwMzdmazdqYjd6dDNpeWVla3lmb3ZtYm5nbmJhN2QzdXJnNHUifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "m3tCChmTDTxW87IcgRGfn54MXihkGOqjIng3I9GL2rS1y4NRhcWgWXZJf0rxDgpadxyaizal8uMowTwt4k47DA"
+                  }
+                ]
+              }
+            }
+          },
+          "captureCursorAs": "nodeACursorBeforeCompletion",
+          "expect": {
+            "status": {
+              "code": 200
+            },
+            "drained": true,
+            "fingerprint": "90d44dc311d297e115dd0186b64a68af3ff6d2c6f1fc183803eaab172bb157f4",
+            "entryMessageCids": [
+              "bafyreibuzhmfjnrmiciycvfuehuzwi6nhx7gajyuziljdk575ovn4up3vi",
+              "bafyreihm2qpgtr6yli7ccbkwqziezgfcia4jb5tir7g3c4xteennopl3jm"
+            ],
+            "entriesLatestBaseState": [
+              true,
+              false
+            ]
+          }
+        },
+        {
+          "name": "nodeB-query-before-completion",
+          "node": "nodeB",
+          "operation": "processMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Messages",
+              "method": "Query",
+              "filters": [],
+              "messageTimestamp": "2026-06-01T00:01:30.000000Z"
+            },
+            "authorization": {
+              "signature": {
+                "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWJkZnB1cndwdGlrcG1jbGZwMzdmazdqYjd6dDNpeWVla3lmb3ZtYm5nbmJhN2QzdXJnNHUifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "m3tCChmTDTxW87IcgRGfn54MXihkGOqjIng3I9GL2rS1y4NRhcWgWXZJf0rxDgpadxyaizal8uMowTwt4k47DA"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "status": {
+              "code": 200
+            },
+            "drained": true,
+            "fingerprint": "90d44dc311d297e115dd0186b64a68af3ff6d2c6f1fc183803eaab172bb157f4",
+            "entryMessageCids": [
+              "bafyreibuzhmfjnrmiciycvfuehuzwi6nhx7gajyuziljdk575ovn4up3vi",
+              "bafyreihm2qpgtr6yli7ccbkwqziezgfcia4jb5tir7g3c4xteennopl3jm"
+            ],
+            "entriesLatestBaseState": [
+              true,
+              false
+            ]
+          }
+        },
+        {
+          "name": "nodeB-read-root-unavailable-while-ancestry-only",
+          "node": "nodeB",
+          "operation": "processMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Records",
+              "method": "Read",
+              "filter": {
+                "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm"
+              },
+              "messageTimestamp": "2026-06-01T00:01:40.000000Z"
+            },
+            "authorization": {
+              "signature": {
+                "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWJ1azVjcTV6cnlqbHc1ZGRleWxyZ3IzZGtiZGEydGFybGt4d3NoMnkycmJiYWFtNng2cnUifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "6v7XjZeDaz5Km4BUPkvTGD7AITfky_5KihFDV_4M_znyZS2um4mk3Uk9lyfxGWM3h0kNIllrzt0-3GyTXJfrCg"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "status": {
+              "code": 404
+            }
+          }
+        },
+        {
+          "name": "nodeA-complete-root-while-disconnected",
+          "node": "nodeA",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root",
+              "dataCid": "bafkreidsbu726vmdnwgaiwitbeylzjldwso3kj3ing4dnoccdcmv66thui",
+              "dataSize": 15,
+              "dateCreated": "2026-06-01T00:01:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkbjNjanlmZ25sbWN6dWRtaDcyZWN1Z2RweGlqZjZqM2Qyd21laTM1bml1NmoyeW0yM3ptIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWloZnh6ZHA0eGlwajRsNXd2cGU1cmgyNnJyZGt0YjVnd3NtZGg1ZXN5ZHB5dmFxcmJtZjZxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0ifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "dQQGly3EiViGZhinOT-lloalpqkyXAoM6MtIU7nrPx1f9LiVRtlBBUTx0_na9Zs_4vf5oVs3if9qhLKfzMuDAw"
+                  }
+                ]
+              }
+            }
+          },
+          "messageCid": "bafyreihm2qpgtr6yli7ccbkwqziezgfcia4jb5tir7g3c4xteennopl3jm",
+          "dataBase64Url": "eyJuYW1lIjoiUm9vdCJ9",
+          "expect": {
+            "resultKind": "Applied",
+            "ancestryOnlyAbsent": true,
+            "positionGreaterThan": "nodeAAncestryPos"
+          }
+        },
+        {
+          "name": "nodeA-query-full-after-completion-preserves-fingerprint",
+          "node": "nodeA",
+          "operation": "processMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Messages",
+              "method": "Query",
+              "filters": [],
+              "messageTimestamp": "2026-06-01T00:02:00.000000Z"
+            },
+            "authorization": {
+              "signature": {
+                "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWIyNDJmamV5YXQyMmNvaHhzc3dob2FmeHRuZ2JwZW43a25vZms2YnYzeHJ6NjdkcWEzNGkifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "GksHrq17E_mBKR4o2SAvo3uuPLSL7cImjW4_czyvmSzDkVIXV179Qa0tFDoZfBBVD_sNz338YIE4vNgL0MhlDA"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "status": {
+              "code": 200
+            },
+            "drained": true,
+            "fingerprint": "90d44dc311d297e115dd0186b64a68af3ff6d2c6f1fc183803eaab172bb157f4",
+            "entryMessageCids": [
+              "bafyreibuzhmfjnrmiciycvfuehuzwi6nhx7gajyuziljdk575ovn4up3vi",
+              "bafyreihm2qpgtr6yli7ccbkwqziezgfcia4jb5tir7g3c4xteennopl3jm"
+            ],
+            "entriesLatestBaseState": [
+              true,
+              true
+            ],
+            "lastEntryEncodedData": "eyJuYW1lIjoiUm9vdCJ9",
+            "lastEntrySeqGreaterThan": "nodeAAncestryPos"
+          }
+        },
+        {
+          "name": "nodeA-replay-from-pre-completion-cursor-surfaces-completion",
+          "node": "nodeA",
+          "operation": "queryFeedFromCursor",
+          "signer": "alice",
+          "cursorRef": "nodeACursorBeforeCompletion",
+          "descriptorTemplate": {
+            "interface": "Messages",
+            "method": "Query",
+            "filters": [],
+            "messageTimestamp": "2026-06-01T00:02:10.000000Z"
+          },
+          "expect": {
+            "status": {
+              "code": 200
+            },
+            "drained": true,
+            "fingerprint": "90d44dc311d297e115dd0186b64a68af3ff6d2c6f1fc183803eaab172bb157f4",
+            "entryMessageCids": [
+              "bafyreihm2qpgtr6yli7ccbkwqziezgfcia4jb5tir7g3c4xteennopl3jm"
+            ],
+            "entriesLatestBaseState": [
+              true
+            ],
+            "lastEntryEncodedData": "eyJuYW1lIjoiUm9vdCJ9",
+            "lastEntrySeqGreaterThan": "nodeAAncestryPos"
+          }
+        },
+        {
+          "name": "nodeB-complete-root-on-reconnect",
+          "node": "nodeB",
+          "operation": "applyReplicatedMessage",
+          "message": {
+            "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "descriptor": {
+              "interface": "Records",
+              "method": "Write",
+              "module": "https://example.com/modules/tree",
+              "modulePath": "root",
+              "dataCid": "bafkreidsbu726vmdnwgaiwitbeylzjldwso3kj3ing4dnoccdcmv66thui",
+              "dataSize": 15,
+              "dateCreated": "2026-06-01T00:01:00.000000Z",
+              "messageTimestamp": "2026-06-01T00:01:00.000000Z",
+              "dataFormat": "application/json"
+            },
+            "contextId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm",
+            "authorization": {
+              "signature": {
+                "payload": "eyJyZWNvcmRJZCI6ImJhZnlyZWlkbjNjanlmZ25sbWN6dWRtaDcyZWN1Z2RweGlqZjZqM2Qyd21laTM1bml1NmoyeW0yM3ptIiwiZGVzY3JpcHRvckNpZCI6ImJhZnlyZWloZnh6ZHA0eGlwajRsNXd2cGU1cmgyNnJyZGt0YjVnd3NtZGg1ZXN5ZHB5dmFxcmJtZjZxIiwiY29udGV4dElkIjoiYmFmeXJlaWRuM2NqeWZnbmxtY3p1ZG1oNzJlY3VnZHB4aWpmNmozZDJ3bWVpMzVuaXU2ajJ5bTIzem0ifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "dQQGly3EiViGZhinOT-lloalpqkyXAoM6MtIU7nrPx1f9LiVRtlBBUTx0_na9Zs_4vf5oVs3if9qhLKfzMuDAw"
+                  }
+                ]
+              }
+            }
+          },
+          "messageCid": "bafyreihm2qpgtr6yli7ccbkwqziezgfcia4jb5tir7g3c4xteennopl3jm",
+          "dataBase64Url": "eyJuYW1lIjoiUm9vdCJ9",
+          "expect": {
+            "resultKind": "Applied",
+            "ancestryOnlyAbsent": true
+          }
+        },
+        {
+          "name": "nodeB-read-root-succeeds-after-completion",
+          "node": "nodeB",
+          "operation": "processMessage",
+          "message": {
+            "descriptor": {
+              "interface": "Records",
+              "method": "Read",
+              "filter": {
+                "recordId": "bafyreidn3cjyfgnlmczudmh72ecugdpxijf6j3d2wmei35niu6j2ym23zm"
+              },
+              "messageTimestamp": "2026-06-01T00:02:30.000000Z"
+            },
+            "authorization": {
+              "signature": {
+                "payload": "eyJkZXNjcmlwdG9yQ2lkIjoiYmFmeXJlaWc2cXFyMjRxemlpZG1mcmMycGFmbXgzcW95MnJvZ3VzdjY2bWpzb3I3enE1NnRyZGw2ZHEifQ",
+                "signatures": [
+                  {
+                    "protected": "eyJraWQiOiJkaWQ6andrOmV5SmpjbllpT2lKRlpESTFOVEU1SWl3aWEzUjVJam9pVDB0UUlpd2llQ0k2SWkxbkxUaFNaa2haTWpSZlVrOHpjMDFNUVVGTmRGbE5lVXhYZEZKcVQwdFNiV0p0Um1OdFRtUkVWMDBpTENKcmFXUWlPaUpNUzNCek1WcDZWMDlRZWt0Q1JuQXhPVXBJV1dzMVpVcDNWVjlCT0hKbWF6azNPREJWTkZGR01XUnpJbjAjMCIsImFsZyI6IkVkRFNBIn0",
+                    "signature": "dfo1chN9eslAZO2wKYbP1qnULyDCsCWWVYHD5tKqNs0rIHpKV5e5hvPM8JjHc6Of_u76UjAlWHgtVlgrYNJ0Dw"
+                  }
+                ]
+              }
+            }
+          },
+          "expect": {
+            "status": {
+              "code": 200
+            },
+            "dataBase64Url": "eyJuYW1lIjoiUm9vdCJ9"
           }
         }
       ]

@@ -127,14 +127,13 @@ A node ****MUST**** implement the message feed, `MessagesQuery`,
 these properties:
 
 - Storing a message, demoting or removing the messages it supersedes, and updating the affected [[ref:Fingerprints]] happen as one atomic change, so any single write never leaves the feed and its fingerprints inconsistent.
-- Storing a message that is already stored changes nothing and assigns no new position, with one exception: when a data stream arrives to complete an ancestry-only initial `RecordsWrite`. Completing that write atomically stores the data (inline up to the 30,000-byte inline limit, or externally), marks the record as the latest base state, moves its feed entry to a new position at the head of the feed without duplicating it, notifies active subscribers, and leaves fingerprints unchanged (because the `messageCid` and its domains do not change). Resumed feed readers therefore observe the newly materialized record, while a fresh replay sees it once.
+- Re-storing an existing message is a no-op with one exception: completing a sole, dataless ancestry-only initial `RecordsWrite` whose record has not advanced to a newer write or delete (if it has advanced, the write conflicts without changing state). Completion atomically stores the data, marks the record as latest base state, moves its feed entry to a new head position without duplicating it, notifies active subscribers, and leaves fingerprints unchanged (its `messageCid` and domains do not change).
 - A `MessagesQuery` page is taken against the head of the feed as it stood when the query began. Entries committed later appear in a later page, never in the middle of this one.
 - Positions are sparse, and vacating a position when a message is superseded, removed, or moved by completion never invalidates a `ProgressToken` at that position. A client ****MUST NOT**** conclude from a gap in positions that a message is missing.
 
 ### Replication Fingerprints
 
-A [[ref:Fingerprint]] lets a client check, with one small request to each
-node, whether two nodes already agree.
+A [[ref:Fingerprint]] lets a client compare the message CIDs held by two nodes.
 
 Each stored feed message contributes `SHA-256(UTF-8(messageCid))`. The
 fingerprint of a set of messages is the bytewise XOR of their contributions,
@@ -176,7 +175,9 @@ an owner or delegate `MessagesSubscribe` reply sets `head` to
 `{ streamId, epoch, position: "0" }` (omitting `messageCid`).
 
 A fingerprint describes what the *node* holds for those filters, not what the
-requester is allowed to see.
+requester is allowed to see. It establishes agreement on stored message CIDs
+only — not on whether an ancestry-only initial `RecordsWrite` has been
+completed with its data.
 
 #### Order of Observation
 
@@ -229,61 +230,54 @@ Inputs:
 1. If the tenant is not active on the node: `Deferred` (`tenant-inactive`).
 2. If the message is structurally invalid: `Invalid`.
 3. If the identical message is already stored: `Duplicate`. For a `RecordsWrite` that arrived with data, or when confirmation was requested, the node first inspects the record's current state:
-   - the stored message is an initial write awaiting data and data was supplied: the node completes it and reports `Applied` with its new `position`;
+   - the stored message is the sole, dataless initial write awaiting data and data was supplied: the node completes it and reports `Applied` with its new `position` (if a concurrent completion or newer write supersedes it before commit, the node reports unconfirmed `Duplicate`);
    - the stored message is the record's current write and its local data is verified present: `Duplicate` with `materialized: true`;
    - the message arrived with data, is the record's current write (or no current state exists for a non-initial write), and local data is absent or wrong size: `Deferred` (`record-data-unavailable`);
    - a different write is current, confirmation was requested, and the current write's local data is verified present: `Superseded` with `currentWriteMaterialized: true`;
    - storage fails while inspecting local state for a write arriving with data: `Deferred` (`storage`);
-   - otherwise (for example, confirmation was requested without data and local data could not be confirmed, or a superseded stored write arrived without confirmation): unconfirmed `Duplicate` (a transport server ****MAY**** also report unconfirmed `Superseded` when a newer write or delete is already current and confirmation was not requested).
-4. Otherwise the node processes the message as usual and maps the reply:
+   - otherwise: unconfirmed `Duplicate` (when a newer write or delete is already current and confirmation was not requested, a transport server ****MAY**** instead report unconfirmed `Superseded`).
+4. Otherwise the node processes the message under ordinary DWN admission rules and maps the result:
 
-   | Reply | Outcome |
-   |-------|---------|
-   | `202` | `Applied` |
-   | `204` | `Applied` with `ancestryOnly: true` |
-   | `409` | `Superseded` (with `currentWriteMaterialized: true` if confirmation was requested and the current write's local data is confirmed) |
-   | `400` `RecordsWriteNotAllowedAfterDelete` | Validate as a write beaten by an existing delete (see below): `Superseded` if valid, otherwise map the validation failure to `Incomplete` or `Invalid` |
-   | `ModuleAuthorizationParentRecordNotFound`, where the parent or one of its ancestors was pruned on this node | `Superseded` |
-   | `GeneralJwsVerifierGetPublicKeyNotFound` (a signer's DID could not be resolved) | `Deferred` (`resolver-unavailable`) |
-   | A reply caused by a missing dependency (next table) | `Incomplete` |
-   | `5xx` | `Deferred` (`storage`) |
-   | Any other failure | `Invalid`, with the reply's `detail` as `reason` |
+   | Condition | Outcome |
+   |-----------|---------|
+   | Accepted as latest state (`202`) | `Applied` |
+   | Accepted as an ancestry-only initial write (`204`) | `Applied` with `ancestryOnly: true` |
+   | Superseded by equal or newer stored state (`409`) | `Superseded` (with `currentWriteMaterialized: true` if confirmation was requested and the current write's local data is confirmed) |
+   | `RecordsWrite` whose timestamp is newer than an existing `RecordsDelete` | Validate as a write beaten by an existing delete (see below): `Superseded` if valid, otherwise map the validation failure to `Incomplete`, `Deferred`, or `Invalid` |
+   | Parent record missing because the parent or an ancestor in `contextId` was pruned on this node | `Superseded` |
+   | A signer's DID could not be resolved | `Deferred` (`resolver-unavailable`) |
+   | Missing one or more [[ref:Dependencies]] (next table) | `Incomplete` |
+   | Transient node or storage failure (`5xx`) | `Deferred` (`storage`) |
+   | Any other failure | `Invalid`, with a diagnostic `reason` |
 
-A write whose timestamp is older than an existing delete receives `409` and maps
-directly to `Superseded` without modifying stored state. A write whose timestamp
-is **newer** than an existing delete triggers `RecordsWriteNotAllowedAfterDelete`:
-the node validates the write under normal `RecordsWrite` rules (returning
-`Invalid` or `Incomplete` if validation fails, for example due to a missing
-initial write, prior data, or grant), and if valid retains it without
-`encodedData` (`isLatestBaseState: false`) and updates the tombstone's indexes to
-match the delete-wins state (see
-[Record Identity, Contexts, and Retention](https://dwn-spec.pages.dev#record-identity-contexts-and-retention)
-in the DWN Specification). Every node that sees both messages then holds the
-same tombstone, whichever arrived first.
+A write older than an existing delete conflicts (`409`) and maps directly to
+`Superseded`. A write **newer** than an existing delete is validated under
+normal `RecordsWrite` rules (including built-in module, payload, or prior-data
+checks); failures map to `Incomplete`, `Deferred`, or `Invalid`. If valid, the
+node retains the write without `encodedData` (`isLatestBaseState: false`),
+updates the tombstone's indexes to the delete-wins state
+([Record Identity, Contexts, and Retention](https://dwn-spec.pages.dev#record-identity-contexts-and-retention)),
+and returns `Superseded`, so nodes converge on the same tombstone regardless of
+arrival order.
 
 #### Dependencies
 
-`Incomplete.missing` is a non-empty array. When ordinary message processing
-fails due to a missing dependency, the node identifies the cause from the
-`"<errorCode>: "` prefix of `status.detail` (see
-[Error Codes](https://dwn-spec.pages.dev#error-codes) in the DWN Specification).
-Each entry names one missing [[ref:Dependency]] precisely enough for the client
-to fetch it:
+`Incomplete.missing` is a non-empty array. When message processing fails due to
+a missing [[ref:Dependency]], each entry identifies one prerequisite precisely
+enough for the client to fetch it:
 
-| Type | Properties | Missing Dependency | Error Code |
-|------|------------|--------------------|------------|
-| `Module` | `module` | The configuration of that module | `ModuleAuthorizationModuleNotFound`, `ModulesConfigureComposedModuleNotInstalled` (and fallback when the module graph is absent on role or audience errors) |
-| `InitialWrite` | `recordId`, `module?` | The initial write of that record | `RecordsWriteGetInitialWriteNotFound`; and a `RecordsDelete` answered `404` |
-| `Parent` | `recordId`, `module` | The record's parent | `ModuleAuthorizationParentRecordNotFound` |
-| `Ancestor` | `recordId`, `module?` | A more distant ancestor | `ModuleAuthorizationParentRecordNotFound`, `ModuleAuthorizationParentNotFoundConstructingRecordChain` |
-| `Role` | `module`, `modulePath`, `recipient`, `contextPrefix?` | The role record that makes `recipient` a holder of that role, in that context | `ModuleAuthorizationMatchingRoleRecordNotFound`, `EncryptionControlValidateDeliveryRecipientRoleRecordMissing` |
-| `Grant` | `permissionGrantId` | That permission grant | `GrantAuthorizationGrantMissing` |
-| `EncryptionControl` | `module`, `modulePath` (`"$encryption/audience"` \| `"$encryption/delivery"`), `tags?`, `recipient?` | An encryption control record, identified by its tags (nodes emit `modulePath: "$encryption/audience"` when a referenced audience record is missing) | `ModuleAuthorizationEncryptionRoleAudienceMissing`, `EncryptionControlValidateDeliveryAudienceMissing` |
-| `RecordData` | `recordId`, `dataCid`, `module?` | The data that an update without data refers to | `RecordsWriteMissingDataInPrevious`, `RecordsWriteMissingEncodedDataInPrevious` |
+| Type | Properties | Missing Dependency |
+|------|------------|--------------------|
+| `Module` | `module` | Module configuration not installed (target module, composed `uses` target, Encryption `module` tag, or module graph needed for role/audience lookup) |
+| `InitialWrite` | `recordId`, `module?` | The initial write of a record is missing for an update or a `RecordsDelete` |
+| `Parent` | `recordId`, `module` | The direct parent record referenced by `parentId` is missing |
+| `Ancestor` | `recordId`, `module?` | A more distant ancestor in the record's `contextId` chain is missing |
+| `Role` | `module`, `modulePath`, `recipient`, `contextPrefix?` | The role record authorizing the author's invoked `moduleRole`, or the role record of a `$encryption/delivery` record's recipient, is missing |
+| `Grant` | `permissionGrantId` | Missing or unmaterialized permission grant (invoked grant, revocation `parentId`, or Encryption `grantId` tag) |
+| `EncryptionControl` | `module`, `modulePath` (`"$encryption/audience"` \| `"$encryption/delivery"`), `tags?`, `recipient?` | Missing encryption control record identified by tags (`modulePath: "$encryption/audience"` when an audience referenced by `roleAudience` or `$encryption/delivery` is missing) |
+| `RecordData` | `recordId`, `dataCid`, `module?` | The prior record's data required by a data-less `RecordsWrite` update is missing |
 
-When a record's parent or an ancestor in its chain is missing
-(`ModuleAuthorizationParentRecordNotFound` or
-`ModuleAuthorizationParentNotFoundConstructingRecordChain`), the node checks
+When a record's parent or an ancestor in its chain is missing, the node checks
 every ancestor named in the record's `contextId` and reports all that are absent
 in one reply, root first, as `Ancestor` entries (followed by `Parent` when the
 direct parent is missing). A client can then deliver the whole chain without one
@@ -309,8 +303,10 @@ round trip per level.
 ```
 :::
 
-For a record of the Encryption module, `Module` and `Grant` refer to the module
-named by the record's `module` tag and the grant named by its `grantId` tag.
+When a message references more than one grant (for example, a Permissions
+revocation naming both its parent grant in `descriptor.parentId` and an
+authorizing `permissionGrantId`), `Grant.permissionGrantId` ****MUST****
+identify the specific grant that is missing.
 
 An entry ****MAY**** also carry `messageCid` (naming the exact message wanted)
 and `terminal` (boolean indicating the dependency cannot be satisfied on this
@@ -328,16 +324,16 @@ participant may not be allowed to query at all.
 everything the participant's node needs in order to accept the record being
 read.
 
-If the request invokes a role the author does not hold or that lacks `read`,
-ordinary `RecordsRead` authorization rejects it (`401` on a point read, `404` on
-a broad read). Otherwise, a node ****MUST**** reject the request with status
-`400` (`RecordsReadReplicationSupportUnsupported`) unless read authorization
-resolved a concrete active context-scoped role assignment (`roleRecordId` and
-non-empty `contextIdPrefix`) — even when the author is the tenant or the record
-is published.
+Nodes ****MUST**** validate the request in order:
 
-The reply is that of an ordinary `RecordsRead`, live or deleted, with these
-differences:
+1. Reject `publicAudience: true` with any `includeReplicationSupport` (even `false`) using status `400`.
+2. Reject an unheld or non-`read` invoked role under ordinary `RecordsRead` authorization (`401` point read, `404` broad read).
+3. Otherwise require read authorization to resolve a concrete active context-scoped role (`roleRecordId` and non-empty `contextIdPrefix`), even for the tenant or a published record; reject with `400` (`RecordsReadReplicationSupportUnsupported`) otherwise.
+
+When `includeReplicationSupport: true`, this reply takes precedence over
+transport inline-only read options (see the
+[DWN Transport Protocol](https://dwn-transport-spec.pages.dev)). The reply is
+that of an ordinary `RecordsRead`, live or deleted, with these differences:
 
 - `entry.data` is omitted, and inline `encodedData` is detached from `entry.recordsWrite` and `entry.initialWrite` (both on deleted reads and on live updated reads). The client reads the data separately if it wants it.
 - `roleRecordId` is always present.
@@ -345,10 +341,10 @@ differences:
 
 `support` contains, in this wire order:
 
-1. **Module configurations**: for the record's module, every module it transitively `uses`, and any module referenced by the other messages in the support bundle, both the configuration that governed each returned message (`isLatestBaseState: false` for historical configurations) and the newest one (`isLatestBaseState: true`). Built-in modules are not included. At most 64. Because a composing module precedes the modules in its `uses` map in the wire array, a receiving client ****MUST**** topologically order `support` (as in [Resolving Dependencies](#resolving-dependencies)) before admitting it.
+1. **Module configurations** (at most 64; excluding built-in modules): for the record's module, every module it transitively `uses`, and any module referenced by other support messages, both the governing configuration (`isLatestBaseState: false` if historical) and the newest (`isLatestBaseState: true`). Because composing modules precede their `uses` targets in this array, clients ****MUST**** topologically order `support` (as in [Resolving Dependencies](#resolving-dependencies)) before admitting it.
 2. **Ancestors**: the initial write of each ancestor of the record, without data (`isLatestBaseState: false`).
 3. **The requester's role**: the active role record (`isLatestBaseState: true`, with its inline data); preceded by its initial write (`isLatestBaseState: false`, without data) if the role record has been updated.
-4. **Authors' roles**: for the record (both its current write and its `initialWrite` when updated, or its `initialWrite` when deleted), its ancestors, and (for a deleted record) its delete, the initial write of the role record under which each was authored (`isLatestBaseState: false`, without data), excluding any role whose identity tuple `(module, modulePath, recipient, contextIdPrefix)` is already covered by items 2 or 3.
+4. **Authors' roles**: the initial write (`isLatestBaseState: false`, no data) of the role record authorizing each relevant message — the record's current write and `initialWrite` (or `initialWrite` and delete when deleted) and its ancestors — excluding any role `(module, modulePath, recipient, contextIdPrefix?)` already covered by items 2 or 3 (`contextIdPrefix` omitted for root-scoped roles).
 5. **Encryption control**: for a **live** record, the current audience record for the requester's role in this context plus every audience record named by the record's `roleAudience` key entries (at most 16 total, each with its inline data); each audience record for the requester's own role is immediately followed by the requester's delivery record for it when one exists. For a **deleted** record, only the audience records explicitly named by `initialWrite.encryption.keyEncryption` (`roleAudience` entries, at most 16, each with its inline data), without the current role audience or delivery records.
 
 For `RecordsWrite` entries in `support`, `isLatestBaseState: false` tells the
@@ -579,7 +575,10 @@ for push), so that the unresolved entry is seen again.
 To bring the local node up to date with the remote node:
 
 1. Query the remote feed after the pull checkpoint, with the link's filters. The default page size is 100.
-2. For each entry the local node does not hold, obtain the message and, for a `RecordsWrite`, its data. Data up to the inline limit arrives in the entry as `encodedData`; larger data is fetched with `MessagesRead` (owner and delegate links) or `RecordsRead` (role links).
+2. On a role link, skip non-current `RecordsWrite` entries as described in [Following a Shared Context](#following-a-shared-context). For all other entries, the client ****MUST**** obtain any message it lacks.
+   - For a current `RecordsWrite` (`isLatestBaseState: true`), the client ****MUST**** also obtain any missing record data, even if the local node already holds the same message as ancestry only.
+   - A non-current write requires no payload.
+   - Use `encodedData` when present. If the client needs data that the entry omits, fetch it with `MessagesRead` on owner and delegate links or `RecordsRead` on role links.
 3. Deliver each message to the local node by replicated admission.
 4. On `Incomplete`, fetch the missing [[ref:Dependencies]] from the remote node, deliver them first, and retry. See [Resolving Dependencies](#resolving-dependencies).
 5. When the page is settled, advance the pull checkpoint to the reply's `cursor`. Repeat until `drained` is `true`.
@@ -587,22 +586,21 @@ To bring the local node up to date with the remote node:
 When a client starts from an empty checkpoint against a local node that
 already holds data, most entries will be duplicates. It ****MAY**** query with
 `cidsOnly: true` to learn which messages are missing before fetching any, and
-switch to full entries once several are.
+switch to full entries once several are. A matching local CID alone is not
+enough to skip a latest data-bearing `RecordsWrite` that is still ancestry-only
+locally (step 2).
 
 ### Push
 
 To bring the remote node up to date with the local node:
 
 1. Query the local feed after the push checkpoint, with the link's filters.
-2. Deliver each entry to the remote node by replicated admission, with its data.
+2. Deliver each entry to the remote node by replicated admission. Include the data for a current `RecordsWrite`, even if the remote node already holds the same message as ancestry only. A non-current write requires no payload.
 3. On `Incomplete`, the remote node has said exactly what it lacks. Read those messages from the local node, deliver them first, and retry.
 4. When the page is settled, advance the push checkpoint.
 
 The remote node is the authority on what it needs. A client ****SHOULD NOT****
 guess at dependencies in advance; it learns them from `Incomplete`.
-
-A retained, non-current initial write is pushed without data. It is an
-ancestor only.
 
 ### Resolving Dependencies
 
@@ -643,17 +641,19 @@ payload hashes before admitting support bundles.
 
 ### Establishing a Baseline
 
-Paging through a long feed to discover that nothing is missing is wasteful.
 When a link's scope has a fingerprint, a client can establish both checkpoints
 at once:
 
 1. Open a `MessagesSubscribe` without a cursor on the remote node and on the local node, with the link's filters.
-2. If both replies carry a `head` and a `fingerprint`, and the fingerprints are equal, the two nodes hold the same messages. Set the pull checkpoint to the remote `head` and the push checkpoint to the local `head`.
+2. If both replies carry a `head` and a `fingerprint`, and the fingerprints are equal, the two nodes agree on message CIDs. Before adopting either `head`, the client ****MUST**** reconcile any changes since its last verified checkpoint, or start from the beginning of the feed (or otherwise establish equivalent state) if it has no verified checkpoint for that direction. If an initial write is current on one node and stored only as ancestry on the other, the client ****MUST**** transfer it with its data; a superseded initial write needs no payload.
 3. Otherwise reconcile by [Pull](#pull) and [Push](#push) from the stored checkpoints.
 
 This is sound because each node reads `head` before `fingerprint` and after its
 subscription is active (see [Order of Observation](#order-of-observation)):
-anything committed after `head` arrives on the subscription.
+anything committed after `head` arrives on the subscription, and completing an
+ancestry-only initial write moves it to a newer feed position. For example,
+clients can inspect `isLatestBaseState` on `cidsOnly: true` feed entries to
+compare initial-write completion without transferring payloads.
 
 ### Staying Live
 
@@ -683,7 +683,7 @@ Subscription events can be lost, and positions in a filtered feed are sparse,
 so a client cannot prove from events alone that nothing was missed. It
 ****MUST**** check periodically. The default interval is five minutes.
 
-- For a link whose scope has a fingerprint: query both nodes with `cidsOnly: true` and `limit: 1` and compare the fingerprints. If they are equal, the nodes agree. If not, reconcile.
+- For a link whose scope has a fingerprint: query both nodes with `cidsOnly: true` and `limit: 1` and compare the fingerprints. If they are equal and the initial-write completion rule in [Establishing a Baseline](#establishing-a-baseline) is satisfied, the nodes agree; otherwise, reconcile.
 - For a context link, which has no fingerprint: reconcile.
 
 If the fingerprints still differ after a reconciliation, and the difference is

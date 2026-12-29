@@ -43,18 +43,18 @@ DWN Sync Protocol is a _DRAFT_ specification under development by
 [DWN Specification](https://dwn-spec.pages.dev), which defines the messages
 and interfaces used here, and to the
 [DWN Transport Protocol](https://dwn-transport-spec.pages.dev), which defines
-how they are carried. It describes the behavior implemented in
-[enboxorg/enbox](https://github.com/enboxorg/enbox): the node side by
-`@enbox/dwn-sdk-js`, and the client side by `@enbox/agent`.
+how they are carried.
 
 The key words "****MUST****", "****MUST NOT****", "****REQUIRED****",
 "****SHOULD****", "****SHOULD NOT****", "****RECOMMENDED****", "****MAY****",
 and "****OPTIONAL****" in this document are to be interpreted as described in
 [[spec:RFC2119]].
 
-Requirements on nodes are what interoperability depends on. For the sync
-client, this document separates the rules that correctness depends on from the
-reference implementation's tuning values, which are marked as defaults.
+Requirements on nodes define the interoperable wire contract. For the sync
+client, this document specifies the invariants that correctness depends on;
+operational tuning parameters (such as page sizes, retry schedules, and
+convergence-check intervals) are implementation-defined unless explicitly
+bounded for wire interoperability.
 
 ## Terminology
 
@@ -554,17 +554,11 @@ its own signatures.
 For each link a client keeps a pull [[ref:Checkpoint]] and a push
 [[ref:Checkpoint]]. Nodes keep nothing.
 
-A client needs a stable way to recognize "the same link" across restarts, and
-to notice when the link's scope or authority has changed so that old
-checkpoints are not reused. The reference implementation derives two
-identifiers, each the unpadded base64url SHA-256 of a JSON object serialized
-with sorted keys:
-
-- a **projection ID** from `{ scope, tenantDid, version: "replication-log-feed-v1" }`, where `scope` is `{ kind: "full" }`, `{ kind: "moduleSet", modules: [...] }`, or `{ contextId, kind: "context", module, modulePaths: [...] }` (with `modules` or `modulePaths` deduplicated and sorted lexicographically), identifying what is synced; and
-- an **authorization epoch** from `{ kind: "owner", version }`, or `{ delegateDid, grants: [{ dateExpires, dateGranted?, id }, …], kind: "delegate", version }` (with `grants` sorted lexicographically by `id`), or `{ actorDid, kind: "role", moduleRole, roleRecordId, version }`, with `version: "messages-read-grants-v1"`, identifying the authority.
-
-A link is then keyed by tenant, endpoint, projection ID, and authorization
-epoch. These identifiers are local to the client and never appear on the wire.
+A client ****MUST**** isolate checkpoints per tenant, remote endpoint,
+normalized [[ref:Sync Scope]], and authority — including the active delegate
+grant set for delegate links and the accepted role record ID for role links —
+and ****MUST NOT**** reuse stored checkpoints when the scope or authority
+changes.
 
 ### Checkpoint Rules
 
@@ -587,7 +581,7 @@ for push), so that the unresolved entry is seen again.
 
 To bring the local node up to date with the remote node:
 
-1. Query the remote feed after the pull checkpoint, with the link's filters. The default page size is 100.
+1. Query the remote feed after the pull checkpoint, with the link's filters and a bounded page size.
 2. On a role link, skip non-current `RecordsWrite` entries as described in [Following a Shared Context](#following-a-shared-context). For all other entries, the client ****MUST**** obtain any message it lacks.
    - For a current `RecordsWrite` (`isLatestBaseState: true`), the client ****MUST**** also obtain any missing record data, even if the local node already holds the same message as ancestry only.
    - A non-current write requires no payload.
@@ -643,7 +637,8 @@ what it depends on:
 - a role record before any message that invokes the role and before any `$encryption/delivery` record addressed to that role holder; and
 - an audience record before any message whose encryption refers to it and before any `$encryption/delivery` record referencing it.
 
-The reference implementation gives up on a closure after 128 rounds.
+A client ****MUST**** bound the number of dependency-resolution rounds per
+message so a cyclic or misbehaving peer cannot cause unbounded work.
 
 Before delivering fetched messages, a client ****MUST**** verify that a
 CID-addressed message has the CID it was asked for by and bound streamed payload
@@ -684,10 +679,10 @@ subscriptions.
 - **Anything unclear becomes a durable run.** An event that arrives before the baseline is established, or that cannot be admitted directly, is not processed on its own. It triggers a [Pull](#pull) from the stored checkpoint instead.
 
 Live subscriptions are always opened **without a cursor**. After a
-disconnection the client reopens them, again without a cursor, and runs
-[Pull](#pull) and [Push](#push) from the stored checkpoints to cover whatever
-happened in between. The feed query, not subscription replay, is what closes
-gaps.
+disconnection the client reopens them without a cursor, reconciles by
+[Pull](#pull) and [Push](#push) from the verified checkpoints, and handles any
+intervening events in order. The feed query, not subscription replay, is what
+closes gaps.
 
 **Echoes.** A client ****MAY**** suppress redundant live-wake transfers for
 recently moved messages, but ****MUST NOT**** skip durable feed reconciliation
@@ -701,7 +696,7 @@ stored locally.
 
 Subscription events can be lost, and positions in a filtered feed are sparse,
 so a client cannot prove from events alone that nothing was missed. It
-****MUST**** check periodically. The default interval is five minutes.
+****MUST**** check periodically on an implementation-defined interval.
 
 - For a link whose scope has a fingerprint: query both nodes with `cidsOnly: true` and `limit: 1` and compare the fingerprints. If they are equal and the initial-write completion rule in [Establishing a Baseline](#establishing-a-baseline) is satisfied, the nodes agree; otherwise, reconcile.
 - For a context link, which has no fingerprint: reconcile.
@@ -710,21 +705,16 @@ If the fingerprints still differ after a reconciliation, and the difference is
 not explained by **quota-deferred** pushes that the client deliberately set
 aside (see [Failure Handling](#failure-handling)), the checkpoints may be wrong
 (permanent `Invalid` rejections do not suppress this check). The client resets
-both and reconciles from the beginning. After three such mismatches in a row
-that look the same, the reference implementation stops the link and reports it,
-rather than loop.
-
-A client ****SHOULD**** report a replica as up to date only while it has at
-least one active link and every selected link is connected, has a baseline, and
-has no pull work outstanding (reporting `"syncing"` when zero links are active
-and `"error"` when any link is stopped).
+both and reconciles from the beginning. After a small bounded number of
+consecutive identical mismatches, the client ****SHOULD**** stop the link rather
+than loop indefinitely.
 
 ### Following a Shared Context
 
 A participant who has been given a role in a context on someone else's node
 can keep a local copy of that context:
 
-1. **Bootstrap.** Read the context's root record from the owner's node with `RecordsRead` and `includeReplicationSupport: true` (issuing a parallel ordinary `RecordsRead` when the root record's payload is needed), invoking the role. When the module offers several roles that can read the root, try them in the order their rules appear in the root path's `$actions`. Topologically order the returned `support`, admit it, and then admit the root record into the local node.
+1. **Bootstrap.** Read the context's root record from the owner's node with `RecordsRead` and `includeReplicationSupport: true`, invoking the role (and an ordinary `RecordsRead` if the root record's payload is also needed). When the module offers several roles that can read the root, try them in the order their rules appear in the root path's `$actions`. Topologically order the returned `support`, admit it, and then admit the root record into the local node.
 2. **Remember what was accepted.** Record the owner's DID, the exact endpoint used, the participant's DID, the root module, the context ID, the role, and the ID of the role record. If the participant stops following and later follows again, treat it as a new acceptance even if the role record is the same.
 3. **Sync.** Open a context link for the module's paths that the role may read, authorized by that role, against that same endpoint. During role pulls, retained non-latest `RecordsWrite` feed entries (`isLatestBaseState: false`) are skipped.
 4. **Extensions.** A module that attaches its own records beneath the context (see [Composition](https://dwn-spec.pages.dev#composition) in the DWN Specification) is synced by a separate context link to the same endpoint only after all four checks pass (an extension that fails verification is skipped without blocking the context):
@@ -744,10 +734,10 @@ treat one as another.
 
 | Failure | Cause | Response |
 |---------|-------|----------|
-| **Quota** | The remote node refuses a push because the tenant is over its message or storage quota (see the [DWN Transport Protocol](https://dwn-transport-spec.pages.dev#error-codes)) | Set the message aside and let the push checkpoint pass it. Retry on a growing schedule (defaults: 30 seconds, then 1, 5, 15, and 30 minutes). Remember that it is deliberately undelivered, so that the resulting fingerprint difference is understood |
-| **Deferral** | Admission answered `Deferred`, or a pull root could not be resolved (missing message or data, unfetchable dependencies, or closure round limit reached) | Hold the pull or push checkpoint strictly before this message and retry. On **pull**, an owner or delegate link gives up after a long window (default: 24 hours) and treats the message as a permanent rejection; **role links never give up**. On **push**, keep holding and retrying on backoff |
-| **Rejection** | Admission answered `Invalid`, a missing-dependency entry has `terminal: true`, or a push received a terminal non-quota JSON-RPC error | On **owner and delegate** links, record the message as permanently failed for this endpoint and move on (forgetting the failure if the same message is later accepted). On **role** links, do not skip — **stop** the link |
-| **Link trouble** | The transport or subscription fails, or a reconciliation run fails for a reason not tied to one message | On a transport or subscription failure, close the subscriptions, reconcile from the stored checkpoints, and reopen (default: 3 attempts — immediately, after 1 second, and after 3 seconds; 10 seconds thereafter if configured for more). On a non-terminal reconciliation failure while subscriptions remain live, keep them open and retry reconciliation (default: after 5 seconds). Reset checkpoints only on a `ProgressGap`, and keep retrying at each convergence check if recovery keeps failing |
+| **Quota** | The remote node refuses a push because the tenant is over its message or storage quota (see the [DWN Transport Protocol](https://dwn-transport-spec.pages.dev#error-codes)) | Set aside, advance the push checkpoint past it, record it as an intentional omission (explaining fingerprint drift), and retry later |
+| **Deferral** | Admission answered `Deferred`, or a pull root could not be resolved (missing message or data, unfetchable dependencies, or closure round limit reached) | Hold the pull or push checkpoint strictly before this message and retry later. On **pull**, an owner or delegate link ****MAY**** treat a persistently deferred message as a permanent rejection; a **role** link ****MUST NOT**** skip it |
+| **Rejection** | Admission answered `Invalid`, a missing-dependency entry has `terminal: true`, or a push received a terminal non-quota JSON-RPC error | On **owner and delegate** links, record the message as permanently failed for this endpoint and advance past it (clearing the failure if the message is later accepted). On **role** links, the client ****MUST NOT**** skip the message and ****MUST**** stop the link |
+| **Link trouble** | The transport or subscription fails, or a reconciliation run fails for a reason not tied to one message | On transport or subscription failure, close broken subscriptions, then reconnect and reconcile per [Staying Live](#staying-live). On a non-terminal reconciliation failure while subscriptions remain live, keep them open and retry later. For checkpoint resets, see [Checkpoint Rules](#checkpoint-rules) and [Checking Convergence](#checking-convergence) |
 
 A link is **stopped**, and needs intervention, when:
 
@@ -756,13 +746,20 @@ A link is **stopped**, and needs intervention, when:
 - on a role link, a reply's `roleRecordId` does not match what the client accepted, replication support is invalid or unsupported, or admission returns `Invalid` or a `terminal` missing dependency; or
 - its fingerprints keep disagreeing, as described in [Checking Convergence](#checking-convergence).
 
+::: note Client Implementation Guidance
+Clients choose their retry schedules, whether to fetch independent records
+concurrently, and how to display synchronization progress.
+:::
+
 ## Security Considerations
 
+_This section is non-normative._
+
 1. **Nodes verify everything.** Sync clients and the transport are not trusted. A destination node recomputes CIDs, verifies signatures, and applies its module rules, grants, and encryption checks to every message, exactly as if the author had sent it.
-2. **Check at the point of use.** A client ****MUST NOT**** infer agreement or delivery from a connection being up, an event having been received, a message looking familiar, or a fingerprint that covers something other than the link's scope.
-3. **Confirmation of local data is a local privilege.** `includeMaterializationConfirmation` reveals whether a node holds a record's data. A node ****MUST**** refuse it to callers that are not trusted as local.
+2. **Check at the point of use.** Per [Checkpoint Rules](#checkpoint-rules) and [Replication Fingerprints](#replication-fingerprints), a client cannot safely infer agreement or delivery from a connection being up, an event having been received, a message looking familiar, or a fingerprint that covers something other than the link's scope.
+3. **Confirmation of local data is a local privilege.** `includeMaterializationConfirmation` reveals whether a node holds a record's data, which is why [Replicated Message Admission](#replicated-message-admission) restricts it to callers trusted as local.
 4. **Role links are pinned.** A context link is bound to the exact endpoint and role record that were accepted, checks `roleRecordId` on every reply, and never pushes.
-5. **Bounds.** Pages are bounded (100 entries by default), closures are bounded (128 rounds), and support bundles are bounded (64 module configurations, 16 audience records), so that a misbehaving peer cannot make a client or node do unbounded work for one message.
+5. **Bounds.** Node support bundles enforce fixed wire bounds (at most 64 module configurations, 16 audience records, and the 30,000-byte inline data limit), and clients bound feed pages and dependency-resolution rounds, so that a misbehaving peer cannot make a client or node do unbounded work for one message.
 
 ## Conformance Test Vectors
 

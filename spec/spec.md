@@ -149,9 +149,10 @@ belongs to the global domain and possibly to others:
 |--------|----------|
 | `""` (global) | Every stored feed message of the tenant |
 | `module:<uri>` | Every message of module `<uri>`: its records, their deletes, and its configurations |
-| `perm:<uri>` | Permissions module records whose `module` tag is `<uri>` |
-| `enc:<uri>` | Encryption module records whose `module` tag is `<uri>` |
+| `perm:<uri>` | Permissions module records and their deletes whose `module` tag is `<uri>` |
+| `enc:<uri>` | Encryption module records and their deletes whose `module` tag is `<uri>` |
 
+For a delete, use the `module` tag of the newest retained write for that record.
 A grant about module `M` is thus in three domains: global,
 `module:https://identity.foundation/dwn/permissions`, and `perm:M` (and
 similarly an Encryption module record at
@@ -272,10 +273,18 @@ enough for the client to fetch it:
 | `InitialWrite` | `recordId`, `module?` | The initial write of a record is missing for an update or a `RecordsDelete` |
 | `Parent` | `recordId`, `module` | The direct parent record referenced by `parentId` is missing |
 | `Ancestor` | `recordId`, `module?` | A more distant ancestor in the record's `contextId` chain is missing |
-| `Role` | `module`, `modulePath`, `recipient`, `contextPrefix?` | The role record authorizing the author's invoked `moduleRole`, or the role record of a `$encryption/delivery` record's recipient, is missing |
+| `Role` | `module`, `modulePath`, `recipient`, `contextPrefix?` | Missing role record authorizing the invoked `moduleRole` or a `$encryption/delivery` recipient (owning module URI and role path) |
 | `Grant` | `permissionGrantId` | Missing or unmaterialized permission grant (invoked grant, revocation `parentId`, or Encryption `grantId` tag) |
-| `EncryptionControl` | `module`, `modulePath` (`"$encryption/audience"` \| `"$encryption/delivery"`), `tags?`, `recipient?` | Missing encryption control record identified by tags (`modulePath: "$encryption/audience"` when an audience referenced by `roleAudience` or `$encryption/delivery` is missing) |
+| `EncryptionControl` | `module`, `modulePath` (`"$encryption/audience"` \| `"$encryption/delivery"`), `tags?`, `recipient?` | Missing encryption control record; for a missing audience referenced by `roleAudience` or `$encryption/delivery`, owning module URI, `modulePath: "$encryption/audience"`, and `tags: { module, rolePath, contextId, keyId }` |
 | `RecordData` | `recordId`, `dataCid`, `module?` | The prior record's data required by a data-less `RecordsWrite` update is missing |
+
+Role and audience dependency fields encode root vs. nested role contexts as follows:
+
+| Where the value appears | Root role | Nested role under context `P/Q` |
+|-------------------------|-----------|---------------------------------|
+| Missing role's `contextPrefix` | Omit | `"P/Q"` |
+| Role lookup's `filter.contextId` | Omit | `"P/Q"` |
+| Audience reference's `tags.contextId` | `""` | `"P/Q"` |
 
 When a record's parent or an ancestor in its chain is missing, the node checks
 every ancestor named in the record's `contextId` and reports all that are absent
@@ -341,11 +350,13 @@ that of an ordinary `RecordsRead`, live or deleted, with these differences:
 
 `support` contains, in this wire order:
 
-1. **Module configurations** (at most 64; excluding built-in modules): for the record's module, every module it transitively `uses`, and any module referenced by other support messages, both the governing configuration (`isLatestBaseState: false` if historical) and the newest (`isLatestBaseState: true`). Because composing modules precede their `uses` targets in this array, clients ****MUST**** topologically order `support` (as in [Resolving Dependencies](#resolving-dependencies)) before admitting it.
+1. **Module configurations** (at most 64; excluding built-in modules): start with the record's module and the modules referenced by other support messages, and include every module they use, directly or indirectly. For each module, include the newest configuration (`isLatestBaseState: true`) and every distinct historical configuration that governed a returned message (`isLatestBaseState: false`), deduplicated by message CID. Clients ****MUST**** accept configurations in any order within this group. Before admitting a module configuration, a client ****MUST**** admit the configurations of the modules it uses (see [Resolving Dependencies](#resolving-dependencies)).
+
+   For example, `A` uses `B` and `C`, and `C` uses `B`. A client that receives `A, B, C` admits `B, C, A`.
 2. **Ancestors**: the initial write of each ancestor of the record, without data (`isLatestBaseState: false`).
 3. **The requester's role**: the active role record (`isLatestBaseState: true`, with its inline data); preceded by its initial write (`isLatestBaseState: false`, without data) if the role record has been updated.
 4. **Authors' roles**: the initial write (`isLatestBaseState: false`, no data) of the role record authorizing each relevant message — the record's current write and `initialWrite` (or `initialWrite` and delete when deleted) and its ancestors — excluding any role `(module, modulePath, recipient, contextIdPrefix?)` already covered by items 2 or 3 (`contextIdPrefix` omitted for root-scoped roles).
-5. **Encryption control**: for a **live** record, the current audience record for the requester's role in this context plus every audience record named by the record's `roleAudience` key entries (at most 16 total, each with its inline data); each audience record for the requester's own role is immediately followed by the requester's delivery record for it when one exists. For a **deleted** record, only the audience records explicitly named by `initialWrite.encryption.keyEncryption` (`roleAudience` entries, at most 16, each with its inline data), without the current role audience or delivery records.
+5. **Encryption control** (`isLatestBaseState: true`, each with inline string `encodedData`): for a **live** record, the current audience record for the requester's role in this context plus every audience record named by the record's `roleAudience` key entries (at most 16 total); each audience record for the requester's own role is immediately followed by the requester's delivery record for it when one exists. For a **deleted** record, only the audience records explicitly named by `initialWrite.encryption.keyEncryption` (`roleAudience` entries, at most 16), without the current role audience or delivery records.
 
 For `RecordsWrite` entries in `support`, `isLatestBaseState: false` tells the
 receiving client to admit them without data as ancestors only (historical
@@ -619,7 +630,7 @@ delegate authority:
 | Any entry with `messageCid` | `MessagesRead` |
 | `Module` | `ModulesQuery` for that module, selecting the newest configuration authored by the tenant |
 | `InitialWrite`, `Parent`, `Ancestor`, `Grant` | `RecordsQuery` by `recordId` |
-| `Role` | `RecordsQuery` by `module`, `modulePath`, `recipient`, and `contextId` |
+| `Role` | `RecordsQuery` by `module`, `modulePath`, `recipient`, and (when `contextPrefix` is present) `contextId: contextPrefix` |
 | `EncryptionControl` | `MessagesQuery` filtered with `{ "module": <uri>, "modulePathPrefix": <modulePath> }`, selecting entries whose tags (and `recipient`, when specified) match |
 | `RecordData` | `RecordsRead` of the record |
 

@@ -517,7 +517,20 @@ A module-set scope ****SHOULD NOT**** name a built-in module
 (`https://identity.foundation/dwn/permissions` or
 `https://identity.foundation/dwn/modules/encryption`); their records travel with
 the modules they are about, and nodes omit `fingerprint` when any filter targets
-a built-in module.
+a built-in module. A module-set scope ****SHOULD**** include the transitive
+closure of modules referenced by its modules' `uses`, `$ref`, and `$actions`
+declarations. For a delegate link, listing a dependency with empty permission
+scopes suffices to install it during
+[Enbox Connect](https://web5-connect-spec.pages.dev), but delegated sync
+requires active `Messages`/`Read` grants covering both the consuming module and
+its dependencies; without them, the module-set link cannot be established.
+
+::: example Two-Module Delegated Sync Scope
+If module `A` (`https://example.com/chat`) `uses` module `B`
+(`https://example.com/profile`), a delegate syncing `A` requests module-root
+`Messages`/`Read` grants for both `A` and `B` (subject to user approval) and
+configures a module-set scope containing `[A, B]`.
+:::
 
 ### Authority
 
@@ -610,10 +623,10 @@ delegate authority:
 | Dependency | Fetched with |
 |------------|--------------|
 | Any entry with `messageCid` | `MessagesRead` |
-| `Module` | `ModulesQuery` for that module |
+| `Module` | `ModulesQuery` for that module, selecting the newest configuration authored by the tenant |
 | `InitialWrite`, `Parent`, `Ancestor`, `Grant` | `RecordsQuery` by `recordId` |
 | `Role` | `RecordsQuery` by `module`, `modulePath`, `recipient`, and `contextId` |
-| `EncryptionControl` | `MessagesQuery` filtered to the control path of that module, selecting the record whose tags (and recipient) match |
+| `EncryptionControl` | `MessagesQuery` filtered with `{ "module": <uri>, "modulePathPrefix": <modulePath> }`, selecting entries whose tags (and `recipient`, when specified) match |
 | `RecordData` | `RecordsRead` of the record |
 
 With role authority, a client fetches the whole support bundle for the record
@@ -638,6 +651,12 @@ bytes to the declared `dataSize`; the destination node verifies `dataCid`, exact
 `dataSize`, signatures, grants, and module rules on admission. For role-authorized
 `RecordsRead` fetches, clients additionally verify response authenticity and
 payload hashes before admitting support bundles.
+
+On non-full scopes (module set or context), the client ****MUST**** verify that
+each inbound root message belongs to the link's [[ref:Sync Scope]] before
+admitting it, failing closed if a `RecordsDelete` cannot be associated with its
+initial write. Dependencies fetched for an in-scope root inherit its
+admissibility so cross-module prerequisites are not rejected.
 
 ### Establishing a Baseline
 
@@ -670,12 +689,13 @@ disconnection the client reopens them, again without a cursor, and runs
 happened in between. The feed query, not subscription replay, is what closes
 gaps.
 
-**Echoes.** A message the client has just pushed to the remote node comes back
-on the remote subscription, and a message just pulled appears on the local
-one. A client ****MAY**** remember recently transferred CIDs per endpoint to
-avoid moving them back (the reference implementation keeps up to 10,000 for 60
-seconds in each direction). Such a memory is only an optimization; a remembered
-CID is never grounds for advancing a checkpoint.
+**Echoes.** A client ****MAY**** suppress redundant live-wake transfers for
+recently moved messages, but ****MUST NOT**** skip durable feed reconciliation
+entries or advance a checkpoint without verified node state
+([Checkpoint Rules](#checkpoint-rules)). To skip transferring a remote pull
+entry as a recent push echo, the client ****MUST**** first verify the
+message — and its data, for a latest data-bearing `RecordsWrite` — is durably
+stored locally.
 
 ### Checking Convergence
 
@@ -707,7 +727,11 @@ can keep a local copy of that context:
 1. **Bootstrap.** Read the context's root record from the owner's node with `RecordsRead` and `includeReplicationSupport: true` (issuing a parallel ordinary `RecordsRead` when the root record's payload is needed), invoking the role. When the module offers several roles that can read the root, try them in the order their rules appear in the root path's `$actions`. Topologically order the returned `support`, admit it, and then admit the root record into the local node.
 2. **Remember what was accepted.** Record the owner's DID, the exact endpoint used, the participant's DID, the root module, the context ID, the role, and the ID of the role record. If the participant stops following and later follows again, treat it as a new acceptance even if the role record is the same.
 3. **Sync.** Open a context link for the module's paths that the role may read, authorized by that role, against that same endpoint. During role pulls, retained non-latest `RecordsWrite` feed entries (`isLatestBaseState: false`) are skipped.
-4. **Extensions.** A module that attaches its own records beneath the context (see [Composition](https://dwn-spec.pages.dev#composition) in the DWN Specification) is synced by a link of its own, to the same endpoint, after checking that its definition is available (requiring it to be published when fetched via `ModulesQuery` on the owner's node), that it attaches to this context, that the role may read some of its paths, and that the owner's node answers a role-authorized `MessagesQuery` for them invoking `moduleRole: "<usesAlias>:<rootRolePath>"`. An extension that cannot be verified is skipped; it does not block the context.
+4. **Extensions.** A module that attaches its own records beneath the context (see [Composition](https://dwn-spec.pages.dev#composition) in the DWN Specification) is synced by a separate context link to the same endpoint only after all four checks pass (an extension that fails verification is skipped without blocking the context):
+   1. **Definitions.** Its transitive module definitions are available (at most 64 configurations), and any configuration fetched via `ModulesQuery` on the owner's node is published.
+   2. **Attachment and role scope.** It attaches to this context and the accepted role can read at least one of its paths.
+   3. **Remote proof.** The owner's node answers a role-authorized `MessagesQuery` for those paths invoking `moduleRole: "<usesAlias>:<rootRolePath>"` with the accepted `roleRecordId` (and, when acting through a delegate, delegated read grants cover those paths).
+   4. **Local admission.** After admitting its configurations into the local node, the active local definition matches the verified owner configuration under [enforced module policy equality](https://dwn-spec.pages.dev#module-policy-equality). If any dependency configuration was superseded locally, the active local graph preserves the same readable role scope.
 
 Every role-authorized reply names the role record that authorized it in
 `roleRecordId`. A client ****MUST**** check that it is the role record it

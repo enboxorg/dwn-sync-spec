@@ -1,7 +1,7 @@
 # DWN Sync Protocol Test Vectors
 
 Language-agnostic, deterministic JSON conformance test vectors for the
-[DWN Sync Protocol Specification](https://dwn-sync-spec.pages.dev).
+[DWN Sync Protocol Specification](https://dwn-sync-spec.enbox.id).
 
 All messages are signed by offline `did:jwk` identities from
 [`dwn-spec/test-vectors/identities.json`](https://github.com/enboxorg/dwn-spec/blob/main/test-vectors/identities.json).

@@ -1,6 +1,6 @@
 {
   "suite": "dwn-sync-spec/fingerprints",
-  "spec": "https://dwn-sync-spec.pages.dev#replication-fingerprints",
+  "spec": "https://dwn-sync-spec.enbox.id#replication-fingerprints",
   "description": "SHA-256(UTF-8(messageCid)) XOR fingerprint math, self-inverse removal, domain membership (global, module:, perm:, enc:), and omission rules on built-in and non-whole-domain filters.",
   "emptySetFingerprintHex": "0000000000000000000000000000000000000000000000000000000000000000",
   "xorMath": {

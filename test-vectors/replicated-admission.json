@@ -1,6 +1,6 @@
 {
   "suite": "dwn-sync-spec/replicated-admission",
-  "spec": "https://dwn-sync-spec.pages.dev#replicated-message-admission",
+  "spec": "https://dwn-sync-spec.enbox.id#replicated-message-admission",
   "description": "Live applyReplicatedMessage conformance scenarios covering Applied, ancestryOnly completion (including two-node disconnect, feed position move, cursor replay, fingerprint preservation, and post-completion read), Duplicate (+ materialized), Superseded (+ currentWriteMaterialized), Incomplete (Module, Ancestor+Parent chain, InitialWrite, Permissions revocation Grant), Deferred (tenant-inactive), and Invalid.",
   "scenarios": [
     {

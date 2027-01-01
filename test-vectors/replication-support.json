@@ -1,6 +1,6 @@
 {
   "suite": "dwn-sync-spec/replication-support",
-  "spec": "https://dwn-sync-spec.pages.dev#replication-support",
+  "spec": "https://dwn-sync-spec.enbox.id#replication-support",
   "description": "RecordsRead with includeReplicationSupport: true returning ordered support bundle (module config, ancestor, active role, audience, delivery) without entry.data, and rejecting tenant reads without a context-scoped role.",
   "scenarios": [
     {

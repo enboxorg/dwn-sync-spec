@@ -5,7 +5,7 @@ DWN Sync Protocol
 **Specification Status:** Draft
 
 **Latest Draft:**
-  https://dwn-sync-spec.pages.dev
+  https://dwn-sync-spec.enbox.id
 <!-- -->
 
 **Editors:**
@@ -21,7 +21,7 @@ DWN Sync Protocol
 ## Abstract
 
 A DID can be served by several
-[Decentralized Web Nodes](https://dwn-spec.pages.dev): a node on each of the
+[Decentralized Web Nodes](https://dwn-spec.enbox.id): a node on each of the
 owner's devices, and one or more hosted nodes. The DWN Sync Protocol keeps
 those nodes in agreement. It also lets a participant keep a local copy of a
 shared context that lives on someone else's node.
@@ -39,10 +39,10 @@ This specification has two parts:
 ## Status of This Document
 
 DWN Sync Protocol is a _DRAFT_ specification under development by
-[Enbox](https://enbox.org). It is a companion to the
-[DWN Specification](https://dwn-spec.pages.dev), which defines the messages
+[Enbox](https://enbox.id). It is a companion to the
+[DWN Specification](https://dwn-spec.enbox.id), which defines the messages
 and interfaces used here, and to the
-[DWN Transport Protocol](https://dwn-transport-spec.pages.dev), which defines
+[DWN Transport Protocol](https://dwn-transport-spec.enbox.id), which defines
 how they are carried.
 
 The key words "****MUST****", "****MUST NOT****", "****REQUIRED****",
@@ -58,7 +58,7 @@ bounded for wire interoperability.
 
 ## Terminology
 
-Terms defined in the [DWN Specification](https://dwn-spec.pages.dev) (tenant,
+Terms defined in the [DWN Specification](https://dwn-spec.enbox.id) (tenant,
 record, module, message feed, progress token, latest state, role, permission
 grant) are used with the same meaning.
 
@@ -103,10 +103,10 @@ node's token domain, and a push checkpoint, in the local node's.
 
 | Specification | Defines |
 |---------------|---------|
-| [DWN Specification](https://dwn-spec.pages.dev) | Messages, modules, permissions, encryption, the message feed, `MessagesQuery`, `MessagesSubscribe`, `MessagesRead` |
-| [DWN Transport Protocol](https://dwn-transport-spec.pages.dev) | The JSON-RPC methods `dwn.processMessage` and `dwn.applyReplicatedMessage`, over HTTP and WebSocket |
+| [DWN Specification](https://dwn-spec.enbox.id) | Messages, modules, permissions, encryption, the message feed, `MessagesQuery`, `MessagesSubscribe`, `MessagesRead` |
+| [DWN Transport Protocol](https://dwn-transport-spec.enbox.id) | The JSON-RPC methods `dwn.processMessage` and `dwn.applyReplicatedMessage`, over HTTP and WebSocket |
 | **DWN Sync Protocol** (this document) | Fingerprints, replicated admission, replication support, and the sync client's behavior |
-| [Enbox Connect Protocol](https://web5-connect-spec.pages.dev) | How an application obtains the grants that let it sync as a delegate |
+| [Enbox Connect Protocol](https://connect-spec.enbox.id) | How an application obtains the grants that let it sync as a delegate |
 
 Sync rests on three properties of a node:
 
@@ -123,7 +123,7 @@ both feeds, delivering each message after its dependencies.
 
 A node ****MUST**** implement the message feed, `MessagesQuery`,
 `MessagesSubscribe`, and `MessagesRead` as defined in the
-[DWN Specification](https://dwn-spec.pages.dev). Sync depends in particular on
+[DWN Specification](https://dwn-spec.enbox.id). Sync depends in particular on
 these properties:
 
 - Storing a message, demoting or removing the messages it supersedes, and updating the affected [[ref:Fingerprints]] happen as one atomic change, so any single write never leaves the feed and its fingerprints inconsistent.
@@ -200,8 +200,8 @@ operation, because a status code cannot tell a client *what to do next*. It
 uses **replicated admission**, which processes a message by exactly the same
 rules but reports a structured outcome. The transport exposes it as the
 JSON-RPC method
-[`dwn.applyReplicatedMessage`](https://dwn-transport-spec.pages.dev#dwnapplyreplicatedmessage)
-(see the [DWN Transport Protocol](https://dwn-transport-spec.pages.dev)).
+[`dwn.applyReplicatedMessage`](https://dwn-transport-spec.enbox.id#dwnapplyreplicatedmessage)
+(see the [DWN Transport Protocol](https://dwn-transport-spec.enbox.id)).
 
 Inputs:
 
@@ -257,7 +257,7 @@ normal `RecordsWrite` rules (including built-in module, payload, or prior-data
 checks); failures map to `Incomplete`, `Deferred`, or `Invalid`. If valid, the
 node retains the write without `encodedData` (`isLatestBaseState: false`),
 updates the tombstone's indexes to the delete-wins state
-([Record Identity, Contexts, and Retention](https://dwn-spec.pages.dev#record-identity-contexts-and-retention)),
+([Record Identity, Contexts, and Retention](https://dwn-spec.enbox.id#record-identity-contexts-and-retention)),
 and returns `Superseded`, so nodes converge on the same tombstone regardless of
 arrival order.
 
@@ -341,7 +341,7 @@ Nodes ****MUST**** validate the request in order:
 
 When `includeReplicationSupport: true`, this reply takes precedence over
 transport inline-only read options (see the
-[DWN Transport Protocol](https://dwn-transport-spec.pages.dev)). The reply is
+[DWN Transport Protocol](https://dwn-transport-spec.enbox.id)). The reply is
 that of an ordinary `RecordsRead`, live or deleted, with these differences:
 
 - `entry.data` is omitted, and inline `encodedData` is detached from `entry.recordsWrite` and `entry.initialWrite` (both on deleted reads and on live updated reads). The client reads the data separately if it wants it.
@@ -532,7 +532,7 @@ a built-in module. A module-set scope ****SHOULD**** include the transitive
 closure of modules referenced by its modules' `uses`, `$ref`, and `$actions`
 declarations. For a delegate link, listing a dependency with empty permission
 scopes suffices to install it during
-[Enbox Connect](https://web5-connect-spec.pages.dev), but delegated sync
+[Enbox Connect](https://connect-spec.enbox.id), but delegated sync
 requires active `Messages`/`Read` grants covering both the consuming module and
 its dependencies; without them, the module-set link cannot be established.
 
@@ -728,11 +728,11 @@ can keep a local copy of that context:
 1. **Bootstrap.** Read the context's root record from the owner's node with `RecordsRead` and `includeReplicationSupport: true`, invoking the role (and an ordinary `RecordsRead` if the root record's payload is also needed). When the module offers several roles that can read the root, try them in the order their rules appear in the root path's `$actions`. Topologically order the returned `support`, admit it, and then admit the root record into the local node.
 2. **Remember what was accepted.** Record the owner's DID, the exact endpoint used, the participant's DID, the root module, the context ID, the role, and the ID of the role record. If the participant stops following and later follows again, treat it as a new acceptance even if the role record is the same.
 3. **Sync.** Open a context link for the module's paths that the role may read, authorized by that role, against that same endpoint. During role pulls, retained non-latest `RecordsWrite` feed entries (`isLatestBaseState: false`) are skipped.
-4. **Extensions.** A module that attaches its own records beneath the context (see [Composition](https://dwn-spec.pages.dev#composition) in the DWN Specification) is synced by a separate context link to the same endpoint only after all four checks pass (an extension that fails verification is skipped without blocking the context):
+4. **Extensions.** A module that attaches its own records beneath the context (see [Composition](https://dwn-spec.enbox.id#composition) in the DWN Specification) is synced by a separate context link to the same endpoint only after all four checks pass (an extension that fails verification is skipped without blocking the context):
    1. **Definitions.** Its transitive module definitions are available (at most 64 configurations), and any configuration fetched via `ModulesQuery` on the owner's node is published.
    2. **Attachment and role scope.** It attaches to this context and the accepted role can read at least one of its paths.
    3. **Remote proof.** The owner's node answers a role-authorized `MessagesQuery` for those paths invoking `moduleRole: "<usesAlias>:<rootRolePath>"` with the accepted `roleRecordId` (and, when acting through a delegate, delegated read grants cover those paths).
-   4. **Local admission.** After admitting its configurations into the local node, the active local definition matches the verified owner configuration under [enforced module policy equality](https://dwn-spec.pages.dev#module-policy-equality). If any dependency configuration was superseded locally, the active local graph preserves the same readable role scope.
+   4. **Local admission.** After admitting its configurations into the local node, the active local definition matches the verified owner configuration under [enforced module policy equality](https://dwn-spec.enbox.id#module-policy-equality). If any dependency configuration was superseded locally, the active local graph preserves the same readable role scope.
 
 Every role-authorized reply names the role record that authorized it in
 `roleRecordId`. A client ****MUST**** check that it is the role record it
@@ -745,14 +745,14 @@ treat one as another.
 
 | Failure | Cause | Response |
 |---------|-------|----------|
-| **Quota** | The remote node refuses a push because the tenant is over its message or storage quota (see the [DWN Transport Protocol](https://dwn-transport-spec.pages.dev#error-codes)) | Set aside, advance the push checkpoint past it, record it as an intentional omission (explaining fingerprint drift), and retry later |
+| **Quota** | The remote node refuses a push because the tenant is over its message or storage quota (see the [DWN Transport Protocol](https://dwn-transport-spec.enbox.id#error-codes)) | Set aside, advance the push checkpoint past it, record it as an intentional omission (explaining fingerprint drift), and retry later |
 | **Deferral** | Admission answered `Deferred`, or a pull root could not be resolved (missing message or data, unfetchable dependencies, or closure round limit reached) | Hold the pull or push checkpoint strictly before this message and retry later. On **pull**, an owner or delegate link ****MAY**** treat a persistently deferred message as a permanent rejection; a **role** link ****MUST NOT**** skip it |
 | **Rejection** | Admission answered `Invalid`, a missing-dependency entry has `terminal: true`, or a push received a terminal non-quota JSON-RPC error | On **owner and delegate** links, record the message as permanently failed for this endpoint and advance past it (clearing the failure if the message is later accepted). On **role** links, the client ****MUST NOT**** skip the message and ****MUST**** stop the link |
 | **Link trouble** | The transport or subscription fails, or a reconciliation run fails for a reason not tied to one message | On transport or subscription failure, close broken subscriptions, then reconnect and reconcile per [Staying Live](#staying-live). On a non-terminal reconciliation failure while subscriptions remain live, keep them open and retry later. For checkpoint resets, see [Checkpoint Rules](#checkpoint-rules) and [Checking Convergence](#checking-convergence) |
 
 A link is **stopped**, and needs intervention, when:
 
-- its authority is gone: a grant was revoked or expired, or the role was removed (see [Error Codes](https://dwn-spec.pages.dev#error-codes) in the DWN Specification);
+- its authority is gone: a grant was revoked or expired, or the role was removed (see [Error Codes](https://dwn-spec.enbox.id#error-codes) in the DWN Specification);
 - an application or wallet explicitly pauses the identity (for example, an inactive Connect approval);
 - on a role link, a reply's `roleRecordId` does not match what the client accepted, replication support is invalid or unsupported, or admission returns `Invalid` or a `terminal` missing dependency; or
 - its fingerprints keep disagreeing, as described in [Checking Convergence](#checking-convergence).
@@ -782,15 +782,15 @@ live in [`test-vectors/`](https://github.com/enboxorg/dwn-sync-spec/tree/main/te
 
 ### Normative References
 
-[DWN Specification](https://dwn-spec.pages.dev)
+[DWN Specification](https://dwn-spec.enbox.id)
 ~ Messages, interfaces, the message feed, permissions, and encryption.
 
-[DWN Transport Protocol](https://dwn-transport-spec.pages.dev)
+[DWN Transport Protocol](https://dwn-transport-spec.enbox.id)
 ~ The JSON-RPC binding of `dwn.processMessage` and `dwn.applyReplicatedMessage`.
 
 [[spec]]
 
 ### Informative References
 
-[Enbox Connect Protocol](https://web5-connect-spec.pages.dev)
+[Enbox Connect Protocol](https://connect-spec.enbox.id)
 ~ How an application obtains the grants used for delegate sync.
